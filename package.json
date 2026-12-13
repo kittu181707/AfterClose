@@ -10,7 +10,8 @@
     "dev": "vite",
     "build": "vite build",
     "test": "node --test test/*.test.mjs && node test/verify.mjs 1666117878",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "offline": "node scripts/offline.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "5.3.1",
@@ -26,6 +27,6 @@
     "@netlify/database-dev": "1.0.2",
     "@vitejs/plugin-react": "5.1.4",
     "prettier": "3.8.1",
-    "vite": "7.3.2"
+    "vite": "7.3.8"
   }
 }

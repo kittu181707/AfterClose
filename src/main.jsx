@@ -33,13 +33,14 @@ import { examples } from "./examples";
 import { buildPlanner } from "../shared/planner.mjs";
 import { validate } from "../shared/venue.mjs";
 import { Venue } from "./Venue";
-import { Editor, Guide, Start, Share, Runs, Orders } from "./Dialogs";
+import { Editor, Guide, Start, Share, Runs, Orders, Modal } from "./Dialogs";
 import { RunPanel, useLive, request } from "./live";
 import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./style.css";
 
+const offline = import.meta.env.MODE === "offline";
 function stored(key, fallback) {
   try {
     const value = JSON.parse(localStorage.getItem("fo:" + key)) ?? fallback;
@@ -165,7 +166,9 @@ function App() {
     [focus, highlight] = useState(null);
   const [busy, working] = useState(false),
     [error, fail] = useState("");
-  const [token, connect] = useState(() => location.hash.slice(1)),
+  const [token, connect] = useState(() =>
+      offline ? "" : location.hash.slice(1),
+    ),
     [sessions, session] = useState(() => stored("runs", []));
 
   const live = useLive(token);
@@ -205,7 +208,8 @@ function App() {
   }
   function navigate(key = "") {
     if (key) location.hash = key;
-    else window.history.pushState(null, "", location.pathname);
+    else if (!offline && location.hash)
+      window.history.pushState(null, "", location.pathname);
     connect(key);
     open("");
     show(false);
@@ -213,6 +217,7 @@ function App() {
   }
   useEffect(() => {
     const onHash = () => {
+      if (offline) return;
       connect(location.hash.slice(1));
       play(false);
       open("");
@@ -268,7 +273,7 @@ function App() {
     fail("");
     play(false);
     show(false);
-    open(k);
+    open(offline && ["start", "runs"].includes(k) ? "offline" : k);
   }
   const close = () => {
     if (!busy) open("");
@@ -307,7 +312,7 @@ function App() {
         className={token ? "active" : ""}
       >
         <History />
-        Runs
+        {offline ? "Offline preview" : "Runs"}
       </button>
     </nav>
   );
@@ -729,9 +734,11 @@ function App() {
           <footer>
             <span>
               <Database />
-              {import.meta.env.DEV
-                ? "Netlify Database · Local"
-                : "Netlify Database"}
+              {offline
+                ? "Offline rehearsal"
+                : import.meta.env.DEV
+                  ? "Netlify Database · Local"
+                  : "Netlify Database"}
               {run ? " · v" + run.revision : ""}
             </span>
             <span>
@@ -742,6 +749,22 @@ function App() {
           </footer>
           <SignSheets order={goodOrder} layout={venue} />
         </main>
+      )}
+      {modal === "offline" && (
+        <Modal title="Offline rehearsal" close={close}>
+          <p>
+            This file works without a connection. You can edit a venue, test the
+            order and print sign sheets.
+          </p>
+          <p>
+            Shared runs use Netlify Database. For a local demo, extract the
+            project ZIP, run <b>start-local.cmd</b> on Windows and open the crew
+            link in another tab.
+          </p>
+          <button className="primary full" onClick={close}>
+            Back to rehearsal
+          </button>
+        </Modal>
       )}
       {modal === "help" && <Guide close={close} />}
       {(modal === "edit" || modal === "new") && (

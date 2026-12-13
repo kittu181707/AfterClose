@@ -9,7 +9,6 @@ import {
   Copy,
   Route,
   Shuffle,
-  Flag,
   ArrowUpRight,
   Database,
   Users,
