@@ -119,3 +119,28 @@ test("avoids refetching unchanged discussions", async () => {
   await scan("app/www", data, get);
   assert.equal(calls, 1);
 });
+test("a closed issue link follows a documented duplicate to its parent", async () => {
+  const reader = async (path) => {
+    if (path === "/repos/app/www")
+      return { private: false, full_name: "app/www" };
+    if (path.includes("comments?"))
+      return path.includes("32/")
+        ? follow
+        : [comment(30, "A new reproduction")];
+    const number = Number(path.split("/").at(-1));
+    return {
+      number,
+      title: "Title",
+      state: "closed",
+      state_reason: number === 32 ? "duplicate" : "completed",
+      closed_at: a.closed,
+      updated_at: "2026-12-05",
+      comments: 4,
+      repository_url: "https://api.github.com/repos/app/www",
+    };
+  };
+  const data = await scan("https://github.com/app/www/issues/32", {}, reader);
+  assert.equal(data.focus, "32");
+  assert.equal(data.threads.length, 2);
+  assert.equal(groupThreads(await analyze(data))[0].id, 9);
+});

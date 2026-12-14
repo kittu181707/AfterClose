@@ -10,12 +10,15 @@ export function parseRepo(value) {
   const name = String(value || "")
     .trim()
     .replace(/^https:\/\/github\.com\//i, "")
+    .replace(/\/issues\/([1-9]\d{0,8})\/?(?:#issuecomment-\d+)?$/i, "#$1")
     .replace(/\/$/, "")
     .replace(/\.git$/i, "")
     .toLowerCase();
   if (
-    !/^[a-z\d][a-z\d-]{0,38}\/[a-z\d._-]{1,100}$/.test(name) ||
-    /\/\.{1,2}$/.test(name)
+    !/^[a-z\d][a-z\d-]{0,38}\/[a-z\d._-]{1,100}(?:#[1-9]\d{0,8})?$/.test(
+      name,
+    ) ||
+    /\/\.{1,2}(?:#|$)/.test(name)
   )
     throw new Fault(
       400,
@@ -78,7 +81,11 @@ function simplify(i) {
 function reference(repo, i, comments) {
   if (i.reason !== "duplicate") return;
   for (const c of comments) {
-    if (!["OWNER", "COLLABORATOR", "MEMBER"].includes(c.author_association))
+    if (
+      !["OWNER", "COLLABORATOR", "MEMBER", "CONTRIBUTOR"].includes(
+        c.author_association,
+      )
+    )
       continue;
     const m = c.body
       ?.replace(/^>.*$/gm, "")
@@ -86,7 +93,7 @@ function reference(repo, i, comments) {
         /(?:duplicate of|tracking (?:this )?in|tracked (?:by|in)|we(?:'re| are) using)\s+(?:\[)?(?:#|https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/)(\d+)\b/i,
       );
     if (m && (!m[1] || m[1].toLowerCase() === repo) && +m[2] !== i.id)
-      return +m[2];
+      return { parent: +m[2], reference: c.id };
   }
 }
 export function thread(repo, i, comments) {
@@ -111,7 +118,7 @@ export function thread(repo, i, comments) {
     .sort((a, b) => b.at.localeCompare(a.at));
   return {
     ...i,
-    parent: reference(repo, i, comments),
+    ...reference(repo, i, comments),
     sampled: comments.length < i.count,
     replies: replies.slice(0, 24),
     replyCount: replies.length,
@@ -119,23 +126,30 @@ export function thread(repo, i, comments) {
   };
 }
 export async function scan(value, prev = {}, get = github) {
-  const repo = parseRepo(value);
+  const [repo, focus] = parseRepo(value).split("#");
   const q = encodeURIComponent(
     "repo:" + repo + " is:issue is:closed comments:>0",
   );
-  // Check visibility before sending credentials to any issue endpoint.
+  // Only public repositories are eligible, even with an optional higher-quota token.
   const meta = await get("/repos/" + repo);
   if (meta.private !== false || meta.full_name.toLowerCase() !== repo)
     throw new Fault(404, "Only public repositories can be reviewed.");
-  const search = await get(
-    "/search/issues?q=" + q + "&sort=updated&order=desc&per_page=100",
-  );
+  const direct = focus
+    ? await get("/repos/" + repo + "/issues/" + focus)
+    : null;
+  if (direct && (direct.pull_request || !direct.closed_at))
+    throw new Fault(400, "Choose a closed issue or enter just the repository.");
+  const search = direct
+    ? { items: [direct] }
+    : await get(
+        "/search/issues?q=" + q + "&sort=updated&order=desc&per_page=100",
+      );
   const pool = search.items
     .filter(
       (i) =>
         !i.pull_request &&
         i.closed_at &&
-        i.updated_at > i.closed_at &&
+        (focus || i.updated_at > i.closed_at) &&
         i.repository_url?.toLowerCase() ===
           "https://api.github.com/repos/" + repo,
     )
@@ -151,6 +165,7 @@ export async function scan(value, prev = {}, get = github) {
     visited.add(i.id);
     const original = old.find((x) => x.id === i.id);
     if (
+      !original?.stale &&
       original?.updated === i.updated &&
       original.closed === i.closed &&
       original.count === i.count
@@ -202,6 +217,7 @@ export async function scan(value, prev = {}, get = github) {
   );
   return {
     repo,
+    focus,
     scannedAt: new Date().toISOString(),
     checked: search.items.length,
     failed,

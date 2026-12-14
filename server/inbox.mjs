@@ -1,0 +1,234 @@
+import { randomBytes } from "node:crypto";
+import { Fault, hash, parseRepo, scan } from "./github.mjs";
+import { analyze, groupThreads } from "./signals.mjs";
+const ttl = 20 * 60 * 1000;
+export async function reserve(pool, name, limit, period = 86400000) {
+  if (!Number.isInteger(limit) || limit <= 0) return false;
+  const { rowCount } = await pool.query(
+    "INSERT INTO ac_budgets(bucket,used) VALUES ($1,1) ON CONFLICT(bucket) DO UPDATE SET used=ac_budgets.used+1 WHERE ac_budgets.used<$2 RETURNING used",
+    [name + Math.floor(Date.now() / period), limit],
+  );
+  return !!rowCount;
+}
+export async function sync(pool, repo, reader = scan) {
+  const {
+    rows: [src],
+  } = await pool.query(
+    "INSERT INTO ac_sources (repo,lease) VALUES ($1,now()+interval '100 seconds') ON CONFLICT(repo) DO UPDATE SET lease=excluded.lease WHERE (ac_sources.lease IS NULL OR ac_sources.lease<now()) AND (ac_sources.synced IS NULL OR ac_sources.synced<now()-interval '20 minutes') RETURNING *",
+    [repo],
+  );
+  if (!src) {
+    const {
+      rows: [cached],
+    } = await pool.query("SELECT snapshot FROM ac_sources WHERE repo=$1", [
+      repo,
+    ]);
+    if (!cached?.snapshot)
+      throw new Fault(409, "A scan is running. Try again in a minute.");
+    return;
+  }
+  try {
+    if (
+      !(await reserve(
+        pool,
+        "scans",
+        Number(
+          process.env.AFTERCLOSE_SCANS_PER_HOUR ??
+            (process.env.AFTERCLOSE_GITHUB_TOKEN ? 24 : 3),
+        ),
+        3600000,
+      ))
+    )
+      throw new Fault(
+        429,
+        "The hourly scan budget is used up. Previously scanned workspaces are still available.",
+      );
+    const data = await reader(repo, src.snapshot || {});
+    await analyze(data, src.snapshot || {}, () =>
+      reserve(pool, "ai", Number(process.env.AFTERCLOSE_AI_BATCHES ?? 24)),
+    );
+    await pool.query(
+      "UPDATE ac_sources SET snapshot=$2,synced=now(),lease=NULL,error=NULL WHERE repo=$1",
+      [repo, JSON.stringify(data)],
+    );
+  } catch (e) {
+    const problem =
+      e instanceof Fault
+        ? e
+        : new Fault(503, "Scan interrupted. Please try again.");
+    await pool.query(
+      "UPDATE ac_sources SET lease=now()+interval '30 seconds',error=$2 WHERE repo=$1",
+      [repo, problem.message],
+    );
+    if (!src.snapshot) throw problem;
+  }
+}
+export async function scheduled(pool) {
+  await pool.query(
+    "DELETE FROM ac_budgets WHERE created<now()-interval '2 days'",
+  );
+  await pool.query(
+    "DELETE FROM ac_rooms WHERE active<now()-interval '30 days'",
+  );
+  await pool.query(
+    "DELETE FROM ac_sources WHERE touched<now()-interval '1 day' AND NOT EXISTS(SELECT 1 FROM ac_rooms WHERE repo=ac_sources.repo)",
+  );
+  const {
+    rows: [next],
+  } = await pool.query(
+    "SELECT repo FROM ac_sources s WHERE synced<now()-interval '8 hours' AND (lease IS NULL OR lease<now()) AND EXISTS(SELECT 1 FROM ac_rooms WHERE repo=s.repo AND active>now()-interval '3 days') ORDER BY touched ASC LIMIT 1",
+  );
+  if (next) {
+    await pool.query("UPDATE ac_sources SET touched=now() WHERE repo=$1", [
+      next.repo,
+    ]);
+    await sync(pool, next.repo);
+  }
+}
+async function fetchRoom(pool, id) {
+  const {
+    rows: [data],
+  } = await pool.query(
+    "SELECT s.* FROM ac_rooms r JOIN ac_sources s ON r.repo=s.repo WHERE r.id=$1",
+    [id],
+  );
+  if (!data)
+    throw new Fault(
+      404,
+      "This workspace has expired or the link is incomplete.",
+    );
+  return data;
+}
+async function view(pool, id) {
+  const { snapshot, synced, error } = await fetchRoom(pool, id);
+  const { rows } = await pool.query(
+    "SELECT topic,actor,note,status,stamp,revision,changed,until_at FROM ac_decisions WHERE room=$1 ORDER BY revision DESC",
+    [id],
+  );
+  const items = groupThreads(snapshot).map((item) => {
+    const history = rows.filter((x) => x.topic === item.id).slice(0, 12),
+      d = history[0];
+    const returned = !!d && d.stamp !== item.stamp;
+    const state =
+      !d ||
+      returned ||
+      (d.status === "snoozed" && new Date(d.until_at) <= new Date())
+        ? "open"
+        : d.status;
+    return { ...item, history, state, returned, revision: d?.revision || 0 };
+  });
+  const { threads, ...info } = snapshot;
+  return {
+    ...info,
+    items,
+    error,
+    inspected: threads.length,
+    nextScan: new Date(+new Date(synced) + ttl).toISOString(),
+  };
+}
+const safe = (v, n) =>
+  typeof v === "string"
+    ? v
+        .trim()
+        .replace(/[\u0000-\u001f]/g, " ")
+        .slice(0, n)
+    : "";
+async function operate(pool, body, reader) {
+  const { action, token } = body;
+  if (action === "create") {
+    const repo = parseRepo(body.repo);
+    await sync(pool, repo, reader);
+    const key = randomBytes(24).toString("base64url"),
+      id = hash(key);
+    await pool.query("INSERT INTO ac_rooms(id,repo) VALUES($1,$2)", [id, repo]);
+    return { token: key, ...(await view(pool, id)) };
+  }
+  if (typeof token !== "string" || !/^[a-zA-Z0-9_-]{32}$/.test(token))
+    throw new Fault(400, "Invalid workspace link.");
+  const id = hash(token);
+  const room = await fetchRoom(pool, id);
+  await pool.query(
+    "UPDATE ac_rooms SET active=now() WHERE id=$1 AND active<now()-interval '1 hour'",
+    [id],
+  );
+  if (action === "refresh") await sync(pool, room.repo, reader);
+  else if (action === "decide") {
+    const actor = safe(body.actor, 40),
+      note = safe(body.note, 500);
+    if (
+      !["open", "claimed", "reviewed", "snoozed"].includes(body.status) ||
+      !actor ||
+      !Number.isInteger(body.revision) ||
+      body.revision < 0
+    )
+      throw new Fault(400, "Check the action and your display name.");
+    // Compare both the evidence version and review revision inside one transaction.
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const {
+        rows: [current],
+      } = await client.query(
+        "SELECT snapshot FROM ac_sources WHERE repo=$1 FOR UPDATE",
+        [room.repo],
+      );
+      const item = groupThreads(current.snapshot).find(
+        (x) => x.id === body.topic,
+      );
+      const {
+        rows: [last],
+      } = await client.query(
+        "SELECT max(revision) AS rev FROM ac_decisions WHERE room=$1 AND topic=$2",
+        [id, body.topic],
+      );
+      if (
+        !item ||
+        item.stamp !== body.stamp ||
+        (last.rev || 0) !== body.revision
+      )
+        throw new Fault(
+          409,
+          "This investigation changed. Review the latest activity first.",
+        );
+      await client.query(
+        "INSERT INTO ac_decisions(room,topic,stamp,status,revision,actor,note,until_at) VALUES ($1,$2,$3,$4,$5,$6,$7,CASE WHEN $4='snoozed' THEN now()+interval '24 hours' END)",
+        [id, item.id, item.stamp, body.status, body.revision + 1, actor, note],
+      );
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
+  } else if (action !== "read") throw new Fault(400, "Unknown action.");
+  return view(pool, id);
+}
+const reply = (status, data) =>
+  Response.json(data, {
+    status,
+    headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+  });
+export async function inbox(req, getPool, reader = scan) {
+  if (req.method !== "POST") return reply(405, { message: "POST required." });
+  if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+    return reply(415, { message: "Expected JSON." });
+  const s = await req.text();
+  if (s.length > 4096) return reply(413, { message: "Request too large." });
+  let body;
+  try {
+    body = JSON.parse(s);
+    if (!body?.action) throw Error();
+  } catch {
+    return reply(400, { message: "Invalid request." });
+  }
+  try {
+    return reply(200, await operate(getPool(), body, reader));
+  } catch (e) {
+    if (e instanceof Fault) return reply(e.status, { message: e.message });
+    console.error("Inbox unavailable", e.name, e.code);
+    return reply(503, {
+      message: "Workspace database unavailable. Please try again.",
+    });
+  }
+}
