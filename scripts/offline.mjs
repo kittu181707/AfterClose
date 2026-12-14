@@ -4,7 +4,12 @@ import { build } from "vite";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 const { output } = await build({
   mode: "offline",
-  build: { write: false, assetsInlineLimit: Infinity, modulePreload: false },
+  build: {
+    rollupOptions: { output: { inlineDynamicImports: true } },
+    write: false,
+    assetsInlineLimit: Infinity,
+    modulePreload: false,
+  },
 });
 const script = output.find((file) => file.type === "chunk" && file.isEntry);
 const styles = output.find((file) => file.fileName.endsWith(".css"));

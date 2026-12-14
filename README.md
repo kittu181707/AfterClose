@@ -2,6 +2,10 @@
 
 FlipOrder gives event crews a way to move a check-in desk while guests are still arriving. Rehearse which signs to turn first, see where a guest would get stuck, then hand the working sequence to volunteers one step at a time.
 
+![FlipOrder showing how two signs send arriving guests in a loop](docs/rehearsal.png)
+
+Select **Guided demo** in the full app to follow the complete workflow, from a failed rehearsal to a real shared run. Drag the 3D venue to rotate it, switch to **2D view** for a flat map, or use the list and keyboard to move signs. The 2D map also loads if WebGL is unavailable. Reduced motion keeps guests stationary until you opt into movement.
+
 ## Try it locally
 
 Use Node.js 22.14 or later and npm. On Windows, open `start-local.cmd` in the extracted project directory. The first launch installs dependencies. Alternatively, run the following commands from the project root.
@@ -33,7 +37,7 @@ The work tool is the shared checklist. Netlify Database holds the authoritative 
 | `netlify/functions/crew.mjs`                | Handle POST requests to `/api/crew` using `@netlify/database`. The Netlify function configuration limits requests by IP and domain.                                                                           |
 | `server/crew.mjs`                           | Validate the whole sequence at creation. On each write, lock the run, check role and revision, recheck the next sign, and commit the updated row and its event together. Return a fresh snapshot on conflict. |
 | `netlify/database/migrations/`              | Define the Postgres tables, state constraints, expiry index and unique event revisions.                                                                                                                       |
-| `src/live.jsx`                              | Poll a visible active run every five seconds. Stop polling after 90 seconds without a run action, after an error or on completion. Refresh to reconnect.                                                      |
+| `src/live.jsx`                              | Visible runs poll every 5 seconds, then every 30 seconds after 90 seconds of inactivity. Errors retry at 15 seconds. After 30 minutes away, refresh to resume. Hidden and completed runs stop polling.        |
 | `vite.config.mjs`                           | Run the same transaction handler against the local emulator during development and local preview.                                                                                                             |
 
 Editing, comparing orders and rehearsing are local. A shared run starts only after explicit confirmation. The coordinator and volunteer links grant access to anyone possessing them. Use the invite link for volunteers. Share the coordinator URL only with a trusted coordinator. Links are kept in URL fragments and sent in POST bodies. Postgres stores hashes of the link secrets. The creating browser retains recent links in local storage for the Runs menu. Use location labels without personal information. The activity log identifies only the role that took each action. Runs become inaccessible after 24 hours. The next run creation deletes expired data.
@@ -55,6 +59,14 @@ npm run preview
 The tests exercise the SQL migration and transactions against an isolated emulator, including competing confirmations, role checks, expiry and invalid requests. A separate brute-force verifier checks the solver against 1,000 generated layouts. Supply another seed with `node test/verify.mjs 42`.
 
 To take the planner to a venue without internet, use `npm run offline` and open `offline/FlipOrder.html`. Editing, rehearsals and print sheets work in the standalone file. Shared runs require the full app with its server.
+
+### Verify simultaneous confirmations
+
+The local emulator serializes transactions. To exercise independent connections, supply an isolated loopback PostgreSQL database URL in `FLIPORDER_TEST_URL` (host `127.0.0.1`) and run `node test/concurrency.mjs`. The test creates a disposable schema, locks the run on a third connection, waits for both confirmation sessions to block, then releases the lock. It checks for one success, one conflict, one event and one step of progress. It drops its schema afterward.
+
+## Frontend credits
+
+Three.js renders the venue, Motion animates sign changes and list reordering, and Radix UI handles placement and keyboard focus for the venue picker. Third-party licenses are in [the bundled notices](public/third-party-notices.txt).
 
 ## Final deployment
 

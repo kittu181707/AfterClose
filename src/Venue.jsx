@@ -113,15 +113,15 @@ function Desk({ x, y, name, active }) {
       />
       <rect x="-44" y="-92" width="86" height="73" fill="#e9eff5" />
       <path d="M-45 -72H46" stroke="#b3c3d4" />
-      <Staff x={4} y={-22} coat="#315ce5" s={1.05} />
+      <Staff x={4} y={-22} coat="#384037" s={1.05} />
       <Block
         x={-56}
         y={1}
         w={103}
         d={21}
         h={29}
-        front={active ? "#2455e5" : "#536781"}
-        side={active ? "#1343c5" : "#41546c"}
+        front={active ? "#e85a1a" : "#536781"}
+        side={active ? "#bb4211" : "#41546c"}
         stroke="#586b88"
       />
       <Block x={-59} y={-27} w={109} d={23} h={4} />
@@ -413,7 +413,7 @@ export function Venue({
             if (!end) return null;
             const stuck = loop.has(id),
               dim = focus && !paths.has(id),
-              col = stuck ? "#e53721" : "#2454ee";
+              col = stuck ? "#e53721" : "#ef561e";
             const d = segment(
               start,
               end,
@@ -484,7 +484,7 @@ export function Venue({
               [a, b] = pos.get(next) ?? pos.get(name);
             const trouble = loop.has(name),
               changed = flipped.includes(name),
-              color = trouble ? "#d93121" : changed ? "#078367" : "#1e4be2";
+              color = trouble ? "#d93121" : changed ? "#078367" : "#21211f";
             const angle = (Math.atan2(b - y, a - x) * 180) / Math.PI,
               enabled = onFlip && sign.from !== sign.to;
             return (

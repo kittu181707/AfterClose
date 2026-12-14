@@ -32,6 +32,8 @@ export function useLive(token) {
     [problem, fail] = useState(""),
     [busy, working] = useState(false),
     [idle, sleep] = useState(false);
+  const [synced, setSynced] = useState(null),
+    [dormant, standby] = useState(false);
   const [notice, tell] = useState("");
   const current = useRef(null),
     tick = useRef(Date.now());
@@ -47,12 +49,14 @@ export function useLive(token) {
   const touch = () => {
     tick.current = Date.now();
     sleep(false);
+    standby(false);
   };
   async function read(key) {
     try {
       const { run } = await request("read", { token: key });
       if (key === current.current) {
         accept(key, run);
+        setSynced(new Date());
         fail("");
       }
     } catch (e) {
@@ -61,6 +65,7 @@ export function useLive(token) {
   }
   useEffect(() => {
     current.current = token;
+    setSynced(null);
     fail("");
     tell("");
     touch();
@@ -71,29 +76,48 @@ export function useLive(token) {
     };
   }, [token]);
   useEffect(() => {
-    if (!run || run.state === "complete" || problem || idle) return;
-    let pending = false;
-    const timer = setInterval(async () => {
-      if (Date.now() - tick.current > 90000) {
-        sleep(true);
+    if (!run || run.state === "complete") return;
+    let stopped = false,
+      pending = false,
+      timer;
+    function schedule() {
+      clearTimeout(timer);
+      if (stopped || document.hidden) return;
+      const elapsed = Date.now() - tick.current;
+      if (elapsed >= 1800000) {
+        standby(true);
         return;
       }
-      if (pending || document.hidden) return;
+      const slow = elapsed >= 90000;
+      sleep(slow);
+      timer = setTimeout(poll, problem ? 15000 : slow ? 30000 : 5000);
+    }
+    async function poll() {
+      if (stopped || pending || document.hidden) return;
       pending = true;
       await read(token);
       pending = false;
-    }, 5000);
-    const focus = () => {
-      if (!document.hidden && Date.now() - tick.current < 90000) read(token);
-    };
-    document.addEventListener("visibilitychange", focus);
+      schedule();
+    }
+    function wake() {
+      clearTimeout(timer);
+      if (!document.hidden) {
+        touch();
+        poll();
+      }
+    }
+    schedule();
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
     return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", focus);
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
     };
-  }, [token, run?.state, problem, idle]);
+  }, [token, run?.state, problem, run?.revision, idle, dormant]);
   async function act(action) {
-    if (!run || busy) return;
+    if (!run || busy || problem || dormant) return;
     working(true);
     tell("");
     touch();
@@ -107,6 +131,7 @@ export function useLive(token) {
       });
       if (current.current !== token) return;
       accept(token, data.run);
+      setSynced(new Date());
       if (data.conflict)
         tell(
           stale
@@ -125,11 +150,18 @@ export function useLive(token) {
     problem,
     busy,
     idle,
+    synced,
+    dormant,
     notice,
     act,
-    refresh: () => {
-      touch();
-      read(token);
+    refresh: async () => {
+      if (dormant) {
+        await read(token);
+        touch();
+      } else {
+        touch();
+        read(token);
+      }
       tell("");
     },
   };
@@ -141,7 +173,7 @@ export function RunPanel({ live }) {
     admin = run.role === "coordinator";
   const name = run.sequence[run.progress],
     sign = run.layout.signs.find((s) => s.name === name);
-  const blocked = busy || Boolean(problem) || idle;
+  const blocked = busy || Boolean(problem) || live.dormant;
   return (
     <aside className="panel right live">
       <div className="row">
@@ -165,9 +197,30 @@ export function RunPanel({ live }) {
           <span key={v} className={i < run.progress ? "filled" : ""} />
         ))}
       </div>
-      {problem || idle ? (
+      <div className={"sync " + (problem || live.dormant ? "delayed" : "")}>
+        <i />
+        {live.dormant
+          ? "Updates paused"
+          : problem
+            ? "Reconnecting"
+            : done
+              ? "Saved"
+              : idle
+                ? "Every 30s"
+                : "Every 5s"}
+        {live.synced &&
+          " · Synced " +
+            live.synced.toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            })}
+      </div>
+      {problem || live.dormant ? (
         <div role="alert" className="warning">
-          {problem || "Updates paused after 90 seconds of inactivity."}
+          {live.dormant
+            ? "Refresh to continue after 30 minutes of inactivity."
+            : problem}
           <button className="textbtn" onClick={refresh}>
             Refresh run
           </button>
@@ -176,7 +229,7 @@ export function RunPanel({ live }) {
       {done ? (
         <div className="success">
           <CheckCircle2 />
-          <strong>Every sign is in place</strong>
+          <strong>All changes confirmed</strong>
           <p>
             Walk the route to check it on site before retiring the old desk.
           </p>
@@ -196,8 +249,20 @@ export function RunPanel({ live }) {
           {paused ? (
             <>
               <p>
-                Check the venue against the confirmed layout before resuming.
+                Compare each sign below with the one on site. Restore any
+                mismatched sign to the listed destination. Resume only when all
+                match.
               </p>
+              <ul className="reconcile">
+                {run.layout.signs.map((s) => (
+                  <li key={s.name}>
+                    <b>{s.name}</b> {s.location} →{" "}
+                    {run.sequence.slice(0, run.progress).includes(s.name)
+                      ? s.to
+                      : s.from}
+                  </li>
+                ))}
+              </ul>
               {admin ? (
                 <button
                   className="primary full"

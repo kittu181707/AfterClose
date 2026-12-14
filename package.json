@@ -18,10 +18,13 @@
     "@fontsource-variable/space-grotesk": "5.3.1",
     "@fontsource/ibm-plex-mono": "5.3.2",
     "@netlify/database": "2.0.4",
+    "@radix-ui/react-popover": "1.1.15",
     "lucide-react": "0.577.0",
+    "motion": "12.23.24",
     "qrcode.react": "4.2.0",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "three": "0.180.0"
   },
   "devDependencies": {
     "@netlify/database-dev": "1.0.2",

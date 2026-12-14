@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ChevronDown,
@@ -32,7 +32,10 @@ import {
 import { examples } from "./examples";
 import { buildPlanner } from "../shared/planner.mjs";
 import { validate } from "../shared/venue.mjs";
-import { Venue } from "./Venue";
+import { Stage, Walkthrough } from "./Stage";
+import * as Popover from "@radix-ui/react-popover";
+import { motion, MotionConfig } from "motion/react";
+import { CirclePlay } from "lucide-react";
 import { Editor, Guide, Start, Share, Runs, Orders, Modal } from "./Dialogs";
 import { RunPanel, useLive, request } from "./live";
 import "@fontsource-variable/dm-sans";
@@ -74,7 +77,9 @@ function initials() {
 function OrderRow({ sign, i, move, last, canMove, status }) {
   const [over, hover] = useState(false);
   return (
-    <div
+    <motion.div
+      layout="position"
+      transition={{ type: "spring", stiffness: 360, damping: 32 }}
       className={"signrow " + status + (over ? " over" : "")}
       draggable={canMove}
       onDragStart={(e) => e.dataTransfer.setData("text/plain", String(i))}
@@ -125,7 +130,7 @@ function OrderRow({ sign, i, move, last, canMove, status }) {
       ) : (
         <small className="number">{String(i + 1).padStart(2, "0")}</small>
       )}
-    </div>
+    </motion.div>
   );
 }
 function SignSheets({ order, layout }) {
@@ -157,6 +162,7 @@ function SignSheets({ order, layout }) {
   );
 }
 function App() {
+  const [tour, setTour] = useState(false);
   const [layout, put] = useState(initials),
     [order, reorder] = useState(() => changed(layout)),
     [step, go] = useState(0),
@@ -189,7 +195,7 @@ function App() {
     (s) => new Date(s.expires) > new Date(),
   );
   const crew = history.find((s) => s.token === token)?.crew;
-  const wrap = useRef();
+
   const moveTo = (i) => {
     play(false);
     highlight(null);
@@ -200,6 +206,7 @@ function App() {
     reorder(ids);
   }
   function launch(v) {
+    setTour(false);
     put(v);
     store("layout", v);
     setOrder(changed(v));
@@ -207,6 +214,7 @@ function App() {
     show(false);
   }
   function navigate(key = "") {
+    if (!key) setTour(false);
     if (key) location.hash = key;
     else if (!offline && location.hash)
       window.history.pushState(null, "", location.pathname);
@@ -223,19 +231,9 @@ function App() {
       open("");
       highlight(null);
     };
-    const outside = (e) => {
-      if (!wrap.current?.contains(e.target)) show(false);
-    };
-    const esc = (e) => {
-      if (e.key === "Escape") show(false);
-    };
     window.addEventListener("hashchange", onHash);
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", esc);
     return () => {
       window.removeEventListener("hashchange", onHash);
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", esc);
     };
   }, []);
   useEffect(() => {
@@ -248,7 +246,7 @@ function App() {
     return () => clearTimeout(timer);
   }, [auto, step, Boolean(problem), finished]);
   function move(from, to) {
-    if (!order[from] || !order[to]) return;
+    if (!Number.isInteger(from) || !order[from] || !order[to]) return;
     const ids = [...order];
     ids.splice(to, 0, ...ids.splice(from, 1));
     setOrder(ids);
@@ -328,8 +326,8 @@ function App() {
     targetDesks.length === 1 &&
     oldDesks[0] !== targetDesks[0] ? (
       <>
-        Move guests from <b>{oldDesks[0]}</b> to <b>{targetDesks[0]}</b> without
-        sending anyone in circles.
+        Redirect guests from <b>{oldDesks[0]}</b> to <b>{targetDesks[0]}</b>.
+        Turn the wrong sign first and they’ll walk in circles.
       </>
     ) : (
       <>
@@ -403,7 +401,47 @@ function App() {
         </main>
       ) : (
         <main className="shell">
-          <section className="intro">
+          {!run && (
+            <section className="heading">
+              <div>
+                <h1>
+                  Move the desk. <span>Keep guests moving.</span>
+                </h1>
+                <p>{subtitle}</p>
+              </div>
+              {!tour && (
+                <button
+                  className="tourstart"
+                  onClick={() => {
+                    put(examples[0]);
+                    setOrder(changed(examples[0]));
+                    setTour(true);
+                  }}
+                >
+                  <CirclePlay />
+                  Guided demo
+                </button>
+              )}
+            </section>
+          )}
+          {tour && (!run || run.role === "coordinator") && (
+            <Walkthrough
+              offline={offline}
+              run={run}
+              live={live}
+              available={crew}
+              open={showModal}
+              exit={() => setTour(false)}
+              problem={problem}
+              stage={stage}
+              finished={finished}
+              auto={auto}
+              plan={plan}
+              fix={guide}
+              test={() => play(true)}
+            />
+          )}
+          <section className={"intro " + (run ? "inrun" : "")}>
             <div>
               {run && (
                 <button className="textbtn back" onClick={() => navigate()}>
@@ -411,24 +449,28 @@ function App() {
                   Back to planner
                 </button>
               )}
-              <div className="layoutmenu" ref={wrap}>
+              <div className="layoutmenu">
                 {run ? (
                   <div className="layoutname">
                     <h1>{venue.title}</h1>
                     <span className="pill">{run.role}</span>
                   </div>
                 ) : (
-                  <>
-                    <button
-                      className="layoutname"
-                      onClick={() => show(!menu)}
-                      aria-expanded={menu}
-                    >
-                      <h1>{venue.title}</h1>
-                      <ChevronDown />
-                    </button>
-                    {menu && (
-                      <div className="popup">
+                  <Popover.Root open={menu} onOpenChange={show}>
+                    <Popover.Trigger asChild>
+                      <button className="layoutname" aria-expanded={menu}>
+                        <MapPinned />
+                        <span>{venue.title}</span>
+                        <ChevronDown />
+                      </button>
+                    </Popover.Trigger>
+                    <Popover.Portal>
+                      <Popover.Content
+                        align="start"
+                        sideOffset={6}
+                        className="popup"
+                        aria-label="Select layout"
+                      >
                         <div className="micro">Sample venues</div>
                         {examples.map((e) => (
                           <button key={e.title} onClick={() => launch(e)}>
@@ -451,16 +493,14 @@ function App() {
                             </span>
                           </button>
                         ))}
-                      </div>
-                    )}
-                  </>
+                      </Popover.Content>
+                    </Popover.Portal>
+                  </Popover.Root>
                 )}
               </div>
-              <p>
-                {run
-                  ? "Confirm each change on site before moving to the next sign."
-                  : subtitle}
-              </p>
+              {run && (
+                <p>Verify the sign on site before confirming each step.</p>
+              )}
             </div>
             <div className="actions">
               {run ? (
@@ -502,7 +542,7 @@ function App() {
           </section>
           <div className="workspace">
             <div className="board panel">
-              <Venue
+              <Stage
                 layout={venue}
                 routes={routes}
                 flipped={changedIDs}
@@ -683,7 +723,9 @@ function App() {
                       {plan.valid.toLocaleString()} of{" "}
                       {plan.total.toLocaleString()}
                     </b>{" "}
-                    orders avoid loops
+                    {plan.total === 1
+                      ? "order avoids loops"
+                      : "orders avoid loops"}
                   </span>
                   <ChevronRight />
                 </button>
@@ -820,4 +862,8 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  <MotionConfig reducedMotion="user">
+    <App />
+  </MotionConfig>,
+);
