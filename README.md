@@ -2,9 +2,7 @@
 
 FlipOrder gives event crews a way to move a check-in desk while guests are still arriving. Rehearse which signs to turn first, see where a guest would get stuck, then hand the working sequence to volunteers one step at a time.
 
-![FlipOrder showing how two signs send arriving guests in a loop](docs/rehearsal.png)
-
-Select **Guided demo** in the full app to follow the complete workflow, from a failed rehearsal to a real shared run. Drag the 3D venue to rotate it, switch to **2D view** for a flat map, or use the list and keyboard to move signs. The 2D map also loads if WebGL is unavailable. Reduced motion keeps guests stationary until you opt into movement.
+Start with a blank layout, import a floor plan or paste a sign list from a spreadsheet. The app ships without preloaded venues. The signpost on the opening screen is interactive. Drag to rotate it or click an individual panel to flip it.
 
 ## Try it locally
 
@@ -17,15 +15,15 @@ npm run dev
 
 Open the local URL shown by Vite. Keep the terminal open. No Netlify login, API key, hosted database or deploy is needed. Local runs use the official `@netlify/database-dev` emulator in the ignored `.fliporder/` directory. Run one server per checkout.
 
-## See the problem in under a minute
+## Plan a changeover
 
-1. Open **Badge pickup** and press **Test order**. Turning A first sends guests from A to B and back. Guests coming from C get stuck too.
-2. Press **Fix and replay**. This layout has one working order out of six. Flip C, then B, then A. Every starting point still reaches a desk after each change.
-3. Press **Start crew run** and **Start shared run**. Use **Invite crew → Crew view** to open a volunteer tab. In a local demo, both tabs use the same computer. On a deployed site, a volunteer can scan the QR code on a phone.
-4. Confirm C in the volunteer tab. Allow five seconds for the coordinator to update or use the refresh icon. Choose **Test duplicate protection**. This resends C with the previous revision. The server rejects the repeat and leaves the next task at B.
-5. Pause the run from the volunteer tab. Only the coordinator can resume. Finish B and A, then reload to see the saved activity log.
+1. Choose **New layout** and name the layout in the top bar. Place the destinations that will remain open. Add signs and choose a current and target next stop for each. A sign can point to another sign. Drag markers or use the arrow keys to move them.
+2. Alternatively, choose **Import**. A PNG, JPG or WebP stays in the browser as a floor plan for manual placement. For CSV, TSV or pasted rows, use three columns in the order `Sign,Current,Target`. Each row defines a sign. Any next stop with no matching sign row becomes a destination. Use consistent spelling and capitalization. Check the inferred destinations and reposition points as needed.
+3. Compare **Current** and **Target**, then choose **Rehearse changes**. Rearrange the order by dragging or using the up and down buttons. **Test order** plays through the changes and stops if a route loops. **Use working order** calculates and replays a connected sequence.
+4. Print the sign sheets or choose **Start crew run** in the full application. Open **Invite crew** and use **Crew view** to test a second tab. The crew sees a schematic with marker coordinates. The uploaded image stays on the original device.
+5. Confirm a change from the crew tab. The coordinator view updates within a polling interval. Either tab can pause the run. Only the coordinator can resume after checking the signs.
 
-Try **Edit layout** and set B's target to **East Desk**. Three orders now work. Set B's target to A instead and the editor flags a loop in the target layout. The three example venues provide inputs only. Every count, step, route and rejection is computed from the current data.
+Layouts save to the current browser. Export downloads a three-column sign list, which excludes floor plans, marker positions, unused destinations and rehearsal order. Clear a draft from **My layouts** when finished.
 
 ## What Netlify does
 
@@ -44,9 +42,9 @@ Editing, comparing orders and rehearsing are local. A shared run starts only aft
 
 ## What the planner checks
 
-Each sign points to one next stop before the move and one after it. For every set of flipped signs, the planner follows arrows from every starting point until it reaches a desk, a missing destination or a repeated sign. It memoizes the number of working continuations for each set. With eight changed signs this covers at most 256 sets and 40,320 possible orders. Unchanged signs remain in the routes and require no task.
+Each sign points to one next stop before the move and one after it. For every set of flipped signs, the planner follows arrows from every starting point until it reaches a desk, a missing destination or a repeated sign. It memoizes the number of working continuations for each set. A map supports 1–16 open destinations, up to 32 signs and up to 12 changes per rehearsal. For 12 changes the planner checks at most 4,096 sets to count up to 479,001,600 possible orders. Unchanged signs remain in the routes and require no task.
 
-Both desks must stay staffed. The venue drawing is schematic. A connected route describes the signs at a particular step. It cannot verify sight lines, walking distances, an individual guest's movement during a flip, or whether a volunteer physically turned a sign. Confirm the actual direction on site. Pause and reconcile the signs if conditions differ. This tool is for ordinary event wayfinding only.
+All listed destinations must stay open. The venue drawing is schematic. A connected route describes the signs at a particular step. It cannot verify sight lines, walking distances, an individual guest's movement during a flip, or whether a volunteer physically turned a sign. Confirm the actual direction on site. Pause and reconcile the signs if conditions differ. This tool is for ordinary event wayfinding only.
 
 ## Local checks
 
@@ -66,7 +64,7 @@ The local emulator serializes transactions. To exercise independent connections,
 
 ## Frontend credits
 
-Three.js renders the venue, Motion animates sign changes and list reordering, and Radix UI handles placement and keyboard focus for the venue picker. Third-party licenses are in [the bundled notices](public/third-party-notices.txt).
+CSS 3D transforms and Motion animate the interactive signpost and rehearsal. SVG renders the directions. Lucide supplies icons and the interface uses DM Sans and IBM Plex Mono. Third-party licenses are in [the bundled notices](public/third-party-notices.txt).
 
 ## Final deployment
 

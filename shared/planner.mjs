@@ -1,7 +1,8 @@
 // Same module can run in a browser and in a server-side function. No I/O.
 // A row describes one sign and its next stop in each of two configurations.
 // Desks listed in openDesks must remain open throughout the change.
-const MAX_SIGNS = 8;
+export const MAX_SIGNS = 32;
+export const MAX_CHANGES = 12;
 function id(value) {
   if (typeof value !== "string" || !value.trim() || value.length > 100)
     throw new TypeError("Use non-empty names of at most 100 characters.");
@@ -25,6 +26,10 @@ export function buildPlanner({ openDesks, signs }) {
     graph.set(name, { from, to });
     if (from !== to) bits.set(name, 1 << bits.size);
   }
+  if (bits.size > MAX_CHANGES)
+    throw new RangeError(
+      "Split the move into batches of up to " + MAX_CHANGES + " changes.",
+    );
   const all = (1 << bits.size) - 1;
   function maskFor(flips) {
     if (!Array.isArray(flips))

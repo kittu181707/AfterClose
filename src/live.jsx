@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Pause,
   Play,
-  ShieldCheck,
   RefreshCw,
 } from "lucide-react";
 
@@ -121,23 +120,16 @@ export function useLive(token) {
     working(true);
     tell("");
     touch();
-    const stale = action === "retry";
-    const last = run.events.find((e) => e.action === "confirm");
     try {
-      const data = await request(stale ? "confirm" : action, {
+      const data = await request(action, {
         token,
-        sign: stale ? last.sign : run.sequence[run.progress],
-        revision: stale ? last.revision - 1 : run.revision,
+        sign: run.sequence[run.progress],
+        revision: run.revision,
       });
       if (current.current !== token) return;
       accept(token, data.run);
       setSynced(new Date());
-      if (data.conflict)
-        tell(
-          stale
-            ? "Duplicate rejected by the database transaction. No second confirmation was recorded."
-            : data.message,
-        );
+      if (data.conflict) tell(data.message);
       fail("");
     } catch (e) {
       fail(e.message);
@@ -231,7 +223,8 @@ export function RunPanel({ live }) {
           <CheckCircle2 />
           <strong>All changes confirmed</strong>
           <p>
-            Walk the route to check it on site before retiring the old desk.
+            Walk the route to check it on site before retiring the old
+            destination.
           </p>
         </div>
       ) : (
@@ -240,7 +233,7 @@ export function RunPanel({ live }) {
             <div className="micro">{paused ? "ON HOLD" : "CURRENT TASK"}</div>
             <h3>
               <b>{sign.name}</b>
-              {sign.location}
+              {sign.name !== sign.location && sign.location}
             </h3>
             <div className="destinations">
               {sign.from} <ArrowRight /> <strong>{sign.to}</strong>
@@ -256,7 +249,7 @@ export function RunPanel({ live }) {
               <ul className="reconcile">
                 {run.layout.signs.map((s) => (
                   <li key={s.name}>
-                    <b>{s.name}</b> {s.location} →{" "}
+                    <b>{s.name}</b> {s.name !== s.location && s.location} →{" "}
                     {run.sequence.slice(0, run.progress).includes(s.name)
                       ? s.to
                       : s.from}
@@ -331,17 +324,6 @@ export function RunPanel({ live }) {
           </div>
         ))}
       </div>
-      {admin && run.progress > 0 && (
-        <button
-          className="textbtn"
-          disabled={blocked}
-          onClick={() => act("retry")}
-          title="Send the last confirmation again with its original version"
-        >
-          <ShieldCheck />
-          Test duplicate protection
-        </button>
-      )}
     </aside>
   );
 }

@@ -9,29 +9,44 @@ function label(value, max) {
     throw Error("Check the location names and length limits.");
   return value.trim();
 }
-// Every authored layout, including examples, goes through this validator.
+
 export function validate(input) {
   if (
-    input?.openDesks?.length !== 2 ||
-    !Array.isArray(input.openDesks) ||
+    !Array.isArray(input?.openDesks) ||
+    !input.openDesks.length ||
+    input.openDesks.length > 16 ||
     !Array.isArray(input.signs)
   )
-    throw Error("Add two open desks and at least one sign.");
+    throw Error("Use 1–16 open destinations and at least one sign.");
   const venue = {
     title: label(input.title, 50),
-    openDesks: input.openDesks.map((n) => label(n, 22)),
+    openDesks: input.openDesks.map((n) => label(n, 32)),
     signs: input.signs.map((s) => ({
-      name: label(s.name, 4),
+      name: label(s.name, 32),
       location: label(s.location, 32),
-      from: label(s.from, 22),
-      to: label(s.to, 22),
+      from: label(s.from, 32),
+      to: label(s.to, 32),
     })),
   };
   const names = [...venue.openDesks, ...venue.signs.map((s) => s.name)].map(
     (n) => n.toLowerCase(),
   );
   if (new Set(names).size !== names.length)
-    throw Error("Give every sign and desk a unique name.");
+    throw Error("Give every sign and destination a unique name.");
+  if (input.positions !== undefined) {
+    if (
+      !Array.isArray(input.positions) ||
+      input.positions.length !== names.length ||
+      !input.positions.every(
+        (p) =>
+          Array.isArray(p) &&
+          p.length === 2 &&
+          p.every((n) => Number.isFinite(n) && n >= 0 && n <= 1),
+      )
+    )
+      throw Error("Check map coordinates.");
+    venue.positions = input.positions;
+  }
   const plan = buildPlanner(venue).plan();
   for (const [type, err] of [
     ["Current", plan.failures[0]],

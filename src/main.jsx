@@ -1,865 +1,536 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
+import { motion, MotionConfig, AnimatePresence } from "motion/react";
 import {
-  ChevronDown,
-  ChevronUp,
-  ChevronRight,
-  ArrowRight,
-  Play,
-  Pause,
-  Plus,
-  History,
-  Map,
-  MapPinned,
-  Route,
-  SlidersHorizontal,
-  HelpCircle,
-  Shuffle,
-  RotateCcw,
-  CheckCircle2,
-  TriangleAlert,
-  GripVertical,
-  ArrowLeft,
-  Database,
-  Printer,
-  Share2,
   ArrowUpRight,
-  LoaderCircle,
-  Signpost,
-  Layers,
+  ArrowLeft,
+  Upload,
+  FolderOpen,
+  Users,
+  Download,
+  Plus,
+  Trash2,
   Undo2,
+  Redo2,
+  MapPin,
+  Route,
+  Signpost,
 } from "lucide-react";
-import { examples } from "./examples";
-import { buildPlanner } from "../shared/planner.mjs";
+import { Modal, Runs, Share } from "./Dialogs";
+import { useLive, request } from "./live";
+import { Mast } from "./Mast";
+import { Editor, Import } from "./Editor";
+import { Rehearse } from "./Rehearse";
+import { blank, clean, fromLayout } from "./layout";
 import { validate } from "../shared/venue.mjs";
-import { Stage, Walkthrough } from "./Stage";
-import * as Popover from "@radix-ui/react-popover";
-import { motion, MotionConfig } from "motion/react";
-import { CirclePlay } from "lucide-react";
-import { Editor, Guide, Start, Share, Runs, Orders, Modal } from "./Dialogs";
-import { RunPanel, useLive, request } from "./live";
 import "@fontsource-variable/dm-sans";
-import "@fontsource-variable/space-grotesk";
 import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./style.css";
-
 const offline = import.meta.env.MODE === "offline";
-function stored(key, fallback) {
+function read(key, fallback = []) {
   try {
-    const value = JSON.parse(localStorage.getItem("fo:" + key)) ?? fallback;
-    if (key === "saved") return value.map(validate);
-    if (key === "runs")
-      return value.filter(
-        (r) =>
-          typeof r?.token === "string" &&
-          typeof r.crew === "string" &&
-          typeof r.title === "string",
-      );
-    return value;
+    return JSON.parse(localStorage.getItem("fo:" + key)) ?? fallback;
   } catch {
     return fallback;
   }
 }
-function store(key, data) {
+function write(key, data) {
   try {
     localStorage.setItem("fo:" + key, JSON.stringify(data));
-  } catch {}
-}
-const changed = (l) =>
-  l.signs.filter((s) => s.from !== s.to).map((s) => s.name);
-function initials() {
-  try {
-    return validate(stored("layout", examples[0]));
+    return true;
   } catch {
-    return examples[0];
+    return false;
   }
 }
-function OrderRow({ sign, i, move, last, canMove, status }) {
-  const [over, hover] = useState(false);
-  return (
-    <motion.div
-      layout="position"
-      transition={{ type: "spring", stiffness: 360, damping: 32 }}
-      className={"signrow " + status + (over ? " over" : "")}
-      draggable={canMove}
-      onDragStart={(e) => e.dataTransfer.setData("text/plain", String(i))}
-      onDragOver={(e) => {
-        if (canMove) {
-          e.preventDefault();
-          hover(true);
+function saved() {
+  const library = read("studio", null);
+  if (Array.isArray(library))
+    return library.filter((d) => d?.id && Array.isArray(d.nodes));
+  const old = read("saved");
+  return Array.isArray(old)
+    ? old.flatMap((d) => {
+        try {
+          return [fromLayout(validate(d))];
+        } catch {
+          return [];
         }
-      }}
-      onDragLeave={() => hover(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        hover(false);
-        if (canMove) move(Number(e.dataTransfer.getData("text/plain")), i);
-      }}
-    >
-      <GripVertical className="grip" />
-      <b className="tag">{sign.name}</b>
-      <div className="signtext">
-        <strong>{sign.location}</strong>
-        <span>
-          {sign.from}
-          <ArrowRight />
-          {sign.to}
-        </span>
-      </div>
-      {canMove ? (
-        <div className="move">
-          <button
-            disabled={!i}
-            aria-label={"Move " + sign.name + " up"}
-            onClick={() => move(i, i - 1)}
-          >
-            <ChevronUp />
-          </button>
-          <button
-            disabled={last}
-            aria-label={"Move " + sign.name + " down"}
-            onClick={() => move(i, i + 1)}
-          >
-            <ChevronDown />
-          </button>
-        </div>
-      ) : status === "broken" ? (
-        <TriangleAlert />
-      ) : status === "ready" ? (
-        <CheckCircle2 />
-      ) : (
-        <small className="number">{String(i + 1).padStart(2, "0")}</small>
-      )}
-    </motion.div>
+      })
+    : [];
+}
+function exportSheet(doc) {
+  const quote = (v) =>
+    '"' + (/^[=+@-]/.test(v.trim()) ? "'" : "") + v.replaceAll('"', '""') + '"';
+  const point = (id) => doc.nodes.find((n) => n.id === id)?.name || "";
+  const lines = [
+    ["Sign", "Current", "Target"],
+    ...doc.nodes
+      .filter((n) => n.sign)
+      .map((n) => [n.name, point(n.from), point(n.to)]),
+  ];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob([lines.map((row) => row.map(quote).join(",")).join("\r\n")], {
+      type: "text/csv",
+    }),
+  );
+  a.download = (doc.title || "signs") + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function Brand({ home }) {
+  return (
+    <button className="brand" aria-label="FlipOrder home" onClick={home}>
+      <svg viewBox="0 0 40 40" aria-hidden>
+        <path fill="#ff5010" d="M1 4h29l9 8-9 8H1l9-8z" />
+        <path fill="currentColor" d="M39 21H10l-9 8 9 8h29l-9-8z" />
+      </svg>
+      <span>FlipOrder</span>
+    </button>
   );
 }
-function SignSheets({ order, layout }) {
+function Welcome({ load, open }) {
   return (
-    <div className="printout">
-      {order.map((id, i) => {
-        const row = layout.signs.find((r) => r.name === id);
-        return (
-          <section key={id}>
-            <h2>
-              FlipOrder / {layout.title} • {i + 1} of {order.length}
-            </h2>
-            <p>
-              Replace sign {id} at {row.location}{" "}
-              {i
-                ? "after the preceding step is confirmed"
-                : "to start the move"}
-              . Check the actual direction before posting.
-            </p>
-            <div className="poster">
-              <span>{id}</span>
-              <b>{layout.title}</b>
-              <strong>To {row.to}</strong>
-            </div>
-          </section>
-        );
-      })}
-    </div>
+    <motion.main
+      className="welcome"
+      exit={{ opacity: 0, y: -25 }}
+      transition={{ duration: 0.22 }}
+    >
+      <div className="copy">
+        <h1>
+          {["Every sign.", "In order"].map((t, i) => (
+            <span key={t}>
+              <motion.span
+                initial={{ y: "110%" }}
+                animate={{ y: 0 }}
+                transition={{
+                  duration: 0.75,
+                  delay: i * 0.09,
+                  ease: [0.17, 0.79, 0.15, 1],
+                }}
+              >
+                {t}
+                {i === 1 && <em>.</em>}
+              </motion.span>
+            </span>
+          ))}
+        </h1>
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.25, duration: 0.6 }}
+        >
+          <p>
+            Map your venue, catch routing loops and give your crew the right
+            order to turn each sign.
+          </p>
+          <div className="actions">
+            <button className="primary" onClick={() => load(blank())}>
+              New layout <ArrowUpRight />
+            </button>
+            <button className="secondary" onClick={() => open("import")}>
+              <Upload />
+              Import
+            </button>
+          </div>
+        </motion.div>
+      </div>
+      <Mast />
+      <div className="signature">
+        <i />
+        Wayfinding studio
+      </div>
+    </motion.main>
   );
 }
 function App() {
-  const [tour, setTour] = useState(false);
-  const [layout, put] = useState(initials),
-    [order, reorder] = useState(() => changed(layout)),
-    [step, go] = useState(0),
-    [auto, play] = useState(false);
-  const [menu, show] = useState(false),
+  const [library, save] = useState(saved),
+    [doc, put] = useState(null),
     [modal, open] = useState(""),
-    [focus, highlight] = useState(null);
-  const [busy, working] = useState(false),
-    [error, fail] = useState("");
+    [venue, rehearse] = useState(null),
+    [busy, work] = useState(false),
+    [error, fail] = useState(""),
+    [persisted, persist] = useState(true);
+  const [past, undo] = useState([]),
+    [future, redo] = useState([]),
+    [trash, ask] = useState("");
   const [token, connect] = useState(() =>
       offline ? "" : location.hash.slice(1),
     ),
-    [sessions, session] = useState(() => stored("runs", []));
-
-  const live = useLive(token);
-  const run = live.run,
-    venue = run?.layout ?? layout,
-    seq = run?.sequence ?? order,
-    stage = run?.progress ?? step;
-  const solver = useMemo(() => buildPlanner(venue), [venue]),
-    plan = solver.plan();
-  const results = solver.replay(seq),
-    routes = results.states[stage].routes;
-  const broken = routes.filter((r) => r.status !== "open"),
-    problem = broken[0];
-  const finished = seq.length === stage,
-    changedIDs = seq.slice(0, stage);
-  const loop = problem?.path.slice(problem.path.indexOf(problem.path.at(-1)));
+    [sessions, session] = useState(() => read("runs"));
+  const live = useLive(token),
+    run = live.run;
   const history = (Array.isArray(sessions) ? sessions : []).filter(
-    (s) => new Date(s.expires) > new Date(),
+    (s) => s?.token && new Date(s.expires) > new Date(),
   );
   const crew = history.find((s) => s.token === token)?.crew;
-
-  const moveTo = (i) => {
-    play(false);
-    highlight(null);
-    go(i);
-  };
-  function setOrder(ids) {
-    moveTo(0);
-    reorder(ids);
-  }
-  function launch(v) {
-    setTour(false);
-    put(v);
-    store("layout", v);
-    setOrder(changed(v));
-    open("");
-    show(false);
-  }
-  function navigate(key = "") {
-    if (!key) setTour(false);
-    if (key) location.hash = key;
-    else if (!offline && location.hash)
-      window.history.pushState(null, "", location.pathname);
-    connect(key);
-    open("");
-    show(false);
-    setOrder(changed(layout));
-  }
-  useEffect(() => {
-    const onHash = () => {
-      if (offline) return;
-      connect(location.hash.slice(1));
-      play(false);
-      open("");
-      highlight(null);
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => {
-      window.removeEventListener("hashchange", onHash);
-    };
-  }, []);
-  useEffect(() => {
-    if (!auto) return;
-    if (problem || finished) {
-      play(false);
-      return;
-    }
-    const timer = setTimeout(() => go(step + 1), step ? 1250 : 300);
-    return () => clearTimeout(timer);
-  }, [auto, step, Boolean(problem), finished]);
-  function move(from, to) {
-    if (!Number.isInteger(from) || !order[from] || !order[to]) return;
-    const ids = [...order];
-    ids.splice(to, 0, ...ids.splice(from, 1));
-    setOrder(ids);
-  }
-  function flip(id) {
-    if (changedIDs.includes(id)) {
-      moveTo(seq.indexOf(id));
-      return;
-    }
-    if (problem) return;
-    const next = seq.filter((n) => n !== id);
-    next.splice(step, 0, id);
-    reorder(next);
-    moveTo(step + 1);
-  }
-  function guide() {
-    setOrder(plan.order);
-    play(true);
-  }
-  const goodOrder = results.firstFailure === null ? seq : plan.order;
-  function showModal(k) {
-    fail("");
-    play(false);
-    show(false);
-    open(offline && ["start", "runs"].includes(k) ? "offline" : k);
-  }
   const close = () => {
-    if (!busy) open("");
+    open("");
+    ask("");
   };
-  async function start() {
-    working(true);
+  useEffect(() => {
+    const hash = () => {
+      if (!offline) {
+        connect(location.hash.slice(1));
+        close();
+      }
+    };
+    window.addEventListener("hashchange", hash);
+    return () => window.removeEventListener("hashchange", hash);
+  }, []);
+  function navigate(key = "") {
+    if (!offline)
+      window.history.pushState(
+        null,
+        "",
+        location.pathname + location.search + (key ? "#" + key : ""),
+      );
+    connect(key);
+    close();
+  }
+  function home() {
+    navigate();
+    put(null);
+    rehearse(null);
+    undo([]);
+    redo([]);
+  }
+  const pending = useRef(null),
+    group = useRef(null);
+  function flush() {
+    if (!pending.current) return;
+    clearTimeout(pending.current.timeout);
+    persist(write("studio", pending.current.list));
+    pending.current = null;
+  }
+  useEffect(() => {
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, []);
+  function store(list) {
+    save(list);
+    clearTimeout(pending.current?.timeout);
+    pending.current = { list, timeout: setTimeout(flush, 160) };
+  }
+  function update(d) {
+    put(d);
+    const rest = library.filter((x) => x.id !== d.id);
+    store(d.title || d.image || d.nodes.length ? [d, ...rest] : rest);
+  }
+  function change(next, key) {
+    const now = Date.now();
+    if (
+      !key ||
+      group.current?.key !== key ||
+      (typeof key === "string" && now - group.current.at > 750)
+    )
+      undo([...past.slice(-49), doc]);
+    group.current = { key, at: now };
+    redo([]);
+    update({
+      ...next,
+      order: typeof key === "object" || key === "title" ? doc.order : undefined,
+    });
+  }
+  function load(d) {
+    group.current = null;
+    navigate();
+    undo([]);
+    redo([]);
+    update(d);
+    rehearse(null);
+  }
+  async function start(sequence) {
+    work(true);
     fail("");
     try {
-      const data = await request("start", { layout, sequence: goodOrder });
-      const items = [
+      const data = await request("start", { layout: venue, sequence });
+      const list = [
         {
           token: data.token,
           crew: data.crew,
+          title: venue.title,
           expires: data.run.expiresAt,
-          title: layout.title,
         },
         ...history,
       ].slice(0, 30);
-      session(items);
-      store("runs", items);
+      session(list);
+      persist(write("runs", list));
       navigate(data.token);
     } catch (e) {
       fail(e.message);
     } finally {
-      working(false);
+      work(false);
     }
   }
-  const tabs = (
-    <nav>
-      <button className={!token ? "active" : ""} onClick={() => navigate()}>
-        <Map />
-        Planner
-      </button>
-      <button
-        onClick={() => showModal("runs")}
-        className={token ? "active" : ""}
-      >
-        <History />
-        {offline ? "Offline preview" : "Runs"}
-      </button>
-    </nav>
-  );
-  const canEdit = !auto && stage === 0;
-  const targetDesks = [
-    ...new Set(results.states.at(-1).routes.map((p) => p.path.at(-1))),
-  ];
-  const oldDesks = [
-    ...new Set(results.states[0].routes.map((p) => p.path.at(-1))),
-  ];
-  const subtitle =
-    oldDesks.length === 1 &&
-    targetDesks.length === 1 &&
-    oldDesks[0] !== targetDesks[0] ? (
-      <>
-        Redirect guests from <b>{oldDesks[0]}</b> to <b>{targetDesks[0]}</b>.
-        Turn the wrong sign first and they’ll walk in circles.
-      </>
-    ) : (
-      <>
-        Change {seq.length} sign{seq.length === 1 ? "" : "s"} while keeping a
-        route to an open desk.
-      </>
-    );
-  const state = run
-    ? run.state === "complete"
-      ? "Run complete"
-      : run.state === "paused"
-        ? "Run paused"
-        : "Live run"
-    : problem
-      ? "Loop detected"
-      : finished
-        ? "Rehearsal complete"
-        : auto
-          ? "Testing order"
-          : stage
-            ? "Rehearsal paused"
-            : "Rehearsal";
+  const LAND = !token && !doc;
+  const edit = doc && !venue && !token;
   return (
-    <>
+    <div className={LAND ? "landing" : "app"}>
       <header>
-        <div className="shell top">
-          <button className="brand" onClick={() => navigate()}>
-            <img src="/mark.svg" width="34" alt="" />
-            FlipOrder
-          </button>
-          {tabs}
-          <div className="tools">
-            <button
-              className="plain help"
-              onClick={() => showModal("help")}
-              aria-label="How it works"
-            >
-              <HelpCircle />
-              <span>How it works</span>
+        <Brand home={home} />
+        {LAND ? (
+          <nav>
+            <button onClick={() => open("help")}>How it works</button>
+            {!offline && (
+              <button onClick={() => open("runs")}>Crew runs</button>
+            )}
+            <button className="secondary" onClick={() => open("library")}>
+              <FolderOpen />
+              My layouts
             </button>
+          </nav>
+        ) : (
+          <>
+            <div className="crumb" />
             <button
-              className="secondary new"
-              onClick={() => {
-                navigate();
-                showModal("new");
-              }}
+              className="icon"
+              aria-label={venue && !token ? "Edit layout" : "Back to home"}
+              onClick={() => (venue && !token ? rehearse(null) : home())}
             >
+              <ArrowLeft />
+            </button>
+            {edit ? (
+              <input
+                className="title"
+                placeholder="Untitled layout"
+                aria-label="Layout name"
+                value={doc.title}
+                maxLength={50}
+                onChange={(e) =>
+                  change({ ...doc, title: e.target.value }, "title")
+                }
+              />
+            ) : (
+              <strong className="title">
+                {token ? run?.layout.title || "Crew run" : doc.title}
+              </strong>
+            )}
+            <nav>
+              {!token && (
+                <small>
+                  {persisted ? "Saved locally" : "Storage full · Unsaved"}
+                </small>
+              )}
+              {edit && (
+                <>
+                  <button
+                    className="icon"
+                    aria-label="Undo"
+                    disabled={!past.length}
+                    onClick={() => {
+                      group.current = null;
+                      redo([doc, ...future]);
+                      undo(past.slice(0, -1));
+                      update(past.at(-1));
+                    }}
+                  >
+                    <Undo2 />
+                  </button>
+                  <button
+                    className="icon"
+                    aria-label="Redo"
+                    disabled={!future.length}
+                    onClick={() => {
+                      group.current = null;
+                      undo([...past, doc]);
+                      redo(future.slice(1));
+                      update(future[0]);
+                    }}
+                  >
+                    <Redo2 />
+                  </button>
+                </>
+              )}
+              {!token && (
+                <button
+                  className="icon"
+                  title="Export sign list"
+                  aria-label="Export sign list"
+                  disabled={!doc.nodes.some((n) => n.sign)}
+                  onClick={() => exportSheet(doc)}
+                >
+                  <Download />
+                </button>
+              )}
+              {crew && (
+                <button className="primary" onClick={() => open("share")}>
+                  <Users />
+                  Invite crew
+                </button>
+              )}
+              {!token && (
+                <button
+                  className="icon"
+                  title="My layouts"
+                  aria-label="My layouts"
+                  onClick={() => open("library")}
+                >
+                  <FolderOpen />
+                </button>
+              )}
+            </nav>
+          </>
+        )}
+      </header>
+      {!persisted && (
+        <div className="storage" role="alert">
+          Browser storage unavailable or full. Keep this tab open and export
+          your sign list.
+        </div>
+      )}
+      {!LAND && (
+        <div
+          key={edit ? "draw" : token || "rehearse"}
+          className="wipe"
+          aria-hidden
+        >
+          <svg viewBox="0 0 40 40">
+            <path
+              fill="white"
+              d="M1 4h29l9 8-9 8H1l9-8zM39 21H10l-9 8 9 8h29l-9-8z"
+            />
+          </svg>
+        </div>
+      )}
+      <AnimatePresence mode="wait">
+        {LAND ? (
+          <Welcome key="home" load={load} open={open} />
+        ) : (
+          <motion.main
+            key={edit ? "edit" : token || "play"}
+            className="workspace"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.32 }}
+          >
+            {token && !run ? (
+              <section className="loading">
+                <p>{live.problem || "Opening crew run…"}</p>
+                {live.problem && (
+                  <button onClick={live.refresh}>Try again</button>
+                )}
+              </section>
+            ) : edit ? (
+              <Editor
+                key={doc.id}
+                doc={doc}
+                change={change}
+                inspect={() => {
+                  if (!doc.title.trim())
+                    document.querySelector("input.title")?.focus();
+                  const layout = clean(doc);
+                  fail("");
+                  rehearse(layout);
+                }}
+              />
+            ) : (
+              <Rehearse
+                key={token || doc.id}
+                doc={doc}
+                layout={run?.layout ?? venue}
+                live={live}
+                busy={busy}
+                error={error}
+                start={start}
+                remember={(order) => update({ ...doc, order })}
+              />
+            )}
+          </motion.main>
+        )}
+      </AnimatePresence>
+      {modal === "import" && <Import load={load} close={close} />}
+      {modal === "library" && (
+        <Modal title="My layouts" close={close}>
+          <p>
+            {library.length
+              ? "Saved in this browser."
+              : "Your maps will appear here as you work."}
+          </p>
+          {library.map((d) => (
+            <div className="row entry" key={d.id}>
+              <button className="detail" onClick={() => load(d)}>
+                <strong>{d.title || "Untitled layout"}</strong>
+                <small>{d.nodes.length} points</small>
+              </button>
+              {trash === d.id ? (
+                <>
+                  <button onClick={() => ask("")}>Cancel</button>
+                  <button
+                    className="danger"
+                    onClick={() => {
+                      store(library.filter((x) => x !== d));
+                      if (doc?.id === d.id) home();
+                      ask("");
+                    }}
+                  >
+                    Delete
+                  </button>
+                </>
+              ) : (
+                <button
+                  aria-label={"Delete " + d.title}
+                  className="icon"
+                  onClick={() => ask(d.id)}
+                >
+                  <Trash2 />
+                </button>
+              )}
+            </div>
+          ))}
+          <div className="actions">
+            <button className="primary" onClick={() => load(blank())}>
               <Plus />
               New layout
             </button>
+            <button className="secondary" onClick={() => open("import")}>
+              <Upload />
+              Import
+            </button>
           </div>
-        </div>
-      </header>
-      {token && !run ? (
-        <main className="shell loading">
-          {live.problem ? (
-            <>
-              <p>{live.problem}</p>
-              <button className="secondary" onClick={live.refresh}>
-                Try again
-              </button>
-              <button className="textbtn" onClick={() => navigate()}>
-                Back to planner
-              </button>
-            </>
-          ) : (
-            <>
-              <LoaderCircle className="spin" /> Opening shared run…
-            </>
-          )}
-        </main>
-      ) : (
-        <main className="shell">
-          {!run && (
-            <section className="heading">
-              <div>
-                <h1>
-                  Move the desk. <span>Keep guests moving.</span>
-                </h1>
-                <p>{subtitle}</p>
-              </div>
-              {!tour && (
-                <button
-                  className="tourstart"
-                  onClick={() => {
-                    put(examples[0]);
-                    setOrder(changed(examples[0]));
-                    setTour(true);
-                  }}
-                >
-                  <CirclePlay />
-                  Guided demo
-                </button>
-              )}
-            </section>
-          )}
-          {tour && (!run || run.role === "coordinator") && (
-            <Walkthrough
-              offline={offline}
-              run={run}
-              live={live}
-              available={crew}
-              open={showModal}
-              exit={() => setTour(false)}
-              problem={problem}
-              stage={stage}
-              finished={finished}
-              auto={auto}
-              plan={plan}
-              fix={guide}
-              test={() => play(true)}
-            />
-          )}
-          <section className={"intro " + (run ? "inrun" : "")}>
-            <div>
-              {run && (
-                <button className="textbtn back" onClick={() => navigate()}>
-                  <ArrowLeft />
-                  Back to planner
-                </button>
-              )}
-              <div className="layoutmenu">
-                {run ? (
-                  <div className="layoutname">
-                    <h1>{venue.title}</h1>
-                    <span className="pill">{run.role}</span>
-                  </div>
-                ) : (
-                  <Popover.Root open={menu} onOpenChange={show}>
-                    <Popover.Trigger asChild>
-                      <button className="layoutname" aria-expanded={menu}>
-                        <MapPinned />
-                        <span>{venue.title}</span>
-                        <ChevronDown />
-                      </button>
-                    </Popover.Trigger>
-                    <Popover.Portal>
-                      <Popover.Content
-                        align="start"
-                        sideOffset={6}
-                        className="popup"
-                        aria-label="Select layout"
-                      >
-                        <div className="micro">Sample venues</div>
-                        {examples.map((e) => (
-                          <button key={e.title} onClick={() => launch(e)}>
-                            <MapPinned />
-                            <span>
-                              {e.title}
-                              <small>{e.signs.length} signs</small>
-                            </span>
-                          </button>
-                        ))}
-                        {stored("saved", []).length > 0 && (
-                          <div className="micro">Your layouts</div>
-                        )}
-                        {stored("saved", []).map((e) => (
-                          <button key={e.title} onClick={() => launch(e)}>
-                            <Map />
-                            <span>
-                              {e.title}
-                              <small>{e.signs.length} signs</small>
-                            </span>
-                          </button>
-                        ))}
-                      </Popover.Content>
-                    </Popover.Portal>
-                  </Popover.Root>
-                )}
-              </div>
-              {run && (
-                <p>Verify the sign on site before confirming each step.</p>
-              )}
-            </div>
-            <div className="actions">
-              {run ? (
-                <>
-                  <button className="secondary" onClick={() => window.print()}>
-                    <Printer />
-                    Print signs
-                  </button>
-                  {crew && (
-                    <button
-                      className="primary"
-                      onClick={() => showModal("share")}
-                    >
-                      <Share2 />
-                      Invite crew
-                    </button>
-                  )}
-                </>
-              ) : (
-                <>
-                  <button
-                    className="secondary"
-                    onClick={() => showModal("edit")}
-                  >
-                    <SlidersHorizontal />
-                    Edit layout
-                  </button>
-                  <button
-                    className="primary"
-                    onClick={() => showModal("start")}
-                  >
-                    <Signpost />
-                    Start crew run
-                    <ArrowUpRight />
-                  </button>
-                </>
-              )}
-            </div>
-          </section>
-          <div className="workspace">
-            <div className="board panel">
-              <Stage
-                layout={venue}
-                routes={routes}
-                flipped={changedIDs}
-                active={run ? seq[stage] : stage ? seq[stage - 1] : null}
-                obscured={Boolean(modal)}
-                onFlip={run || auto ? undefined : flip}
-                mode={state}
-                focus={focus}
-                header={
-                  <span className="mapbadge">
-                    <Layers />
-                    {venue.signs.length} signs · {venue.openDesks.length} desks
-                  </span>
-                }
-              />
-              <div className={"timeline " + (problem ? "isbad" : "")}>
-                <div className="health" role="status">
-                  <div className="health-icon">
-                    {problem ? <TriangleAlert /> : <CheckCircle2 />}
-                  </div>
-                  <div>
-                    <strong>
-                      {problem
-                        ? loop.join(" → ") + " loop"
-                        : finished
-                          ? "All signs updated"
-                          : routes.length +
-                            " of " +
-                            routes.length +
-                            " routes connected"}
-                    </strong>
-                    <p>
-                      {problem
-                        ? broken.length +
-                          " of " +
-                          routes.length +
-                          " starting points lead into this loop."
-                        : run
-                          ? run.state === "complete"
-                            ? "The final routes are connected."
-                            : "Showing the last confirmed layout."
-                          : finished
-                            ? "Every step kept the routes connected."
-                            : stage
-                              ? "Every sign still leads to an open desk."
-                              : "Click a sign to flip it, or test the order."}
-                    </p>
-                  </div>
-                </div>
-                {!run && (
-                  <div className="playback">
-                    <button
-                      aria-label="Reset rehearsal"
-                      title="Reset rehearsal"
-                      disabled={!stage && !auto}
-                      onClick={() => moveTo(0)}
-                      className="icon"
-                    >
-                      <RotateCcw />
-                    </button>
-                    <div className="steps">
-                      {results.states.map((s, i) => (
-                        <button
-                          key={i}
-                          aria-label={i ? "Step " + i : "Initial state"}
-                          title={i ? "Step " + i : "Initial state"}
-                          disabled={i > (results.firstFailure ?? seq.length)}
-                          className={stage === i ? "current" : ""}
-                          onClick={() => moveTo(i)}
-                        >
-                          {i || "Start"}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-            {run ? (
-              <RunPanel live={live} />
-            ) : (
-              <aside className="panel right">
-                <div className="row">
-                  <h2>Flip order</h2>
-                  <span className="counter">
-                    {stage} / {seq.length}
-                  </span>
-                </div>
-                <p className="rightcopy">
-                  {problem
-                    ? "This order sends guests back and forth."
-                    : finished
-                      ? "This sequence works at every step."
-                      : auto
-                        ? "Checking the routes after each change…"
-                        : stage
-                          ? "Continue the rehearsal or go back to start."
-                          : "Drag signs or use the arrows to reorder."}
-                </p>
-                <div className="sequence">
-                  {seq.map((id, i) => (
-                    <OrderRow
-                      key={id}
-                      sign={venue.signs.find((s) => s.name === id)}
-                      move={move}
-                      last={i === seq.length - 1}
-                      canMove={canEdit}
-                      i={i}
-                      status={
-                        problem && stage === i + 1
-                          ? "broken"
-                          : i < stage
-                            ? "ready"
-                            : ""
-                      }
-                    />
-                  ))}
-                </div>
-                <div className="panelactions">
-                  {problem ? (
-                    <>
-                      <button className="primary full" onClick={guide}>
-                        <Shuffle />
-                        Fix and replay
-                      </button>
-                      <button
-                        className="secondary full"
-                        onClick={() => moveTo(stage - 1)}
-                      >
-                        <Undo2 />
-                        Undo last flip
-                      </button>
-                    </>
-                  ) : finished ? (
-                    <>
-                      <button
-                        className="primary full"
-                        onClick={() => showModal("start")}
-                      >
-                        <Signpost />
-                        Start crew run
-                      </button>
-                      <button
-                        className="secondary full"
-                        onClick={() => moveTo(0)}
-                      >
-                        <RotateCcw />
-                        Reset rehearsal
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        className="primary full"
-                        onClick={() => play(!auto)}
-                      >
-                        {auto ? <Pause /> : <Play fill="currentColor" />}
-                        {auto
-                          ? "Pause test"
-                          : stage
-                            ? "Continue test"
-                            : "Test order"}
-                      </button>
-                      <button
-                        className="secondary full"
-                        disabled={auto}
-                        onClick={guide}
-                      >
-                        <Route />
-                        Find working order
-                      </button>
-                    </>
-                  )}
-                </div>
-                <button className="insight" onClick={() => showModal("orders")}>
-                  <span>
-                    <b>
-                      {plan.valid.toLocaleString()} of{" "}
-                      {plan.total.toLocaleString()}
-                    </b>{" "}
-                    {plan.total === 1
-                      ? "order avoids loops"
-                      : "orders avoid loops"}
-                  </span>
-                  <ChevronRight />
-                </button>
-              </aside>
-            )}
-          </div>
-          <section className="inspector panel">
-            <div className="row">
-              <h2>
-                <Route />
-                Route inspector
-              </h2>
-              <button className="plain" onClick={() => window.print()}>
-                <Printer />
-                Print signs
-              </button>
-            </div>
-            <div className="routegrid">
-              {routes.map((r, i) => (
-                <button
-                  key={i}
-                  className={
-                    "path " +
-                    (r.status !== "open" ? "isbad " : "") +
-                    (focus === r.path[0] ? "picked" : "")
-                  }
-                  aria-pressed={r.path[0] === focus}
-                  onClick={() =>
-                    highlight(focus === r.path[0] ? null : r.path[0])
-                  }
-                >
-                  <div>
-                    <span>{venue.signs[i].location}</span>
-                    {r.status === "open" ? <CheckCircle2 /> : <TriangleAlert />}
-                  </div>
-                  <span className="traces">
-                    {r.path.map((n, j) => (
-                      <React.Fragment key={j}>
-                        {j > 0 && <ArrowRight />}
-                        <b>{n}</b>
-                      </React.Fragment>
-                    ))}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-          <footer>
-            <span>
-              <Database />
-              {offline
-                ? "Offline rehearsal"
-                : import.meta.env.DEV
-                  ? "Netlify Database · Local"
-                  : "Netlify Database"}
-              {run ? " · v" + run.revision : ""}
-            </span>
-            <span>
-              {run
-                ? "Private link · 24-hour access"
-                : "Rehearsals stay on this device"}
-            </span>
-          </footer>
-          <SignSheets order={goodOrder} layout={venue} />
-        </main>
+        </Modal>
       )}
-      {modal === "offline" && (
-        <Modal title="Offline rehearsal" close={close}>
-          <p>
-            This file works without a connection. You can edit a venue, test the
-            order and print sign sheets.
-          </p>
-          <p>
-            Shared runs use Netlify Database. For a local demo, extract the
-            project ZIP, run <b>start-local.cmd</b> on Windows and open the crew
-            link in another tab.
-          </p>
-          <button className="primary full" onClick={close}>
-            Back to rehearsal
+      {modal === "help" && (
+        <Modal title="How it works" close={close}>
+          {[
+            [
+              MapPin,
+              "Map the venue",
+              "Start with an empty canvas or import a floor plan. Mark destinations that will stay open throughout the change.",
+            ],
+            [
+              Signpost,
+              "Connect the signs",
+              "Name each sign and choose where it points now and where it should point next. A sign can point to another sign.",
+            ],
+            [
+              Route,
+              "Test the changeover",
+              "Play the order one flip at a time. If a route loops, inspect the path and try a computed order. Check directions on site before moving signs.",
+            ],
+          ].map(([Icon, h, p]) => (
+            <div className="guideitem" key={h}>
+              <Icon />
+              <div>
+                <h3>{h}</h3>
+                <p>{p}</p>
+              </div>
+            </div>
+          ))}
+          <button className="primary full" onClick={() => load(blank())}>
+            New layout <ArrowUpRight />
           </button>
         </Modal>
       )}
-      {modal === "help" && <Guide close={close} />}
-      {(modal === "edit" || modal === "new") && (
-        <Editor
-          layout={layout}
-          create={modal === "new"}
-          close={close}
-          save={(v) => {
-            store(
-              "saved",
-              [
-                v,
-                ...stored("saved", []).filter((l) => l.title !== v.title),
-              ].slice(0, 20),
-            );
-            launch(v);
-          }}
-        />
-      )}
-      {modal === "orders" && (
-        <Orders
-          solver={solver}
-          choose={(v) => {
-            setOrder(v);
-            close();
-          }}
-          close={close}
-        />
-      )}
-      {modal === "start" && (
-        <Start
-          close={close}
-          busy={busy}
-          error={error}
-          corrected={results.firstFailure !== null}
-          order={goodOrder}
-          submit={start}
-        />
+      {modal === "runs" && (
+        <Runs items={history} open={(s) => navigate(s.token)} close={close} />
       )}
       {modal === "share" && crew && (
         <Share
-          close={close}
           url={location.origin + location.pathname + "#" + crew}
-        />
-      )}
-      {modal === "runs" && (
-        <Runs
-          items={history}
           close={close}
-          open={(item) => navigate(item.token)}
         />
       )}
-    </>
+    </div>
   );
 }
 createRoot(document.getElementById("root")).render(
