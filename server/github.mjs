@@ -1,0 +1,211 @@
+import { createHash } from "node:crypto";
+
+export class Fault extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+export function parseRepo(value) {
+  const name = String(value || "")
+    .trim()
+    .replace(/^https:\/\/github\.com\//i, "")
+    .replace(/\/$/, "")
+    .replace(/\.git$/i, "")
+    .toLowerCase();
+  if (
+    !/^[a-z\d][a-z\d-]{0,38}\/[a-z\d._-]{1,100}$/.test(name) ||
+    /\/\.{1,2}$/.test(name)
+  )
+    throw new Fault(
+      400,
+      "Enter a public GitHub repository as owner/repository.",
+    );
+  return name;
+}
+export const hash = (s) => createHash("sha256").update(s).digest("hex");
+export const clean = (s) =>
+  String(s || "")
+    .replace(/<!--[\s\S]*?-->|<[^>\n]+>|!\[[^\]]*\]\([^)]+\)|^>.*$/gm, " ")
+    .replace(/https?:\/\/\S+/g, "[link]")
+    .replace(/\S+@\S+\.\S+/g, "[email]")
+    .replace(/\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{10,}/g, "[redacted]")
+    .replace(/\s+/g, " ")
+    .trim();
+export async function github(path) {
+  const token = process.env.AFTERCLOSE_GITHUB_TOKEN;
+  let response;
+  try {
+    response = await fetch("https://api.github.com" + path, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "AfterClose-review",
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+      },
+      signal: AbortSignal.timeout(11000),
+      redirect: "error",
+    });
+  } catch {
+    throw new Fault(503, "GitHub did not respond. Try again shortly.");
+  }
+  if ([404, 422].includes(response.status))
+    throw new Fault(
+      404,
+      "No public repository found. Check the spelling or try another repository.",
+    );
+  if ([403, 429].includes(response.status))
+    throw new Fault(
+      429,
+      "GitHub request limit reached. Try again after the rate limit resets.",
+    );
+  if (!response.ok)
+    throw new Fault(
+      502,
+      "GitHub is unavailable for this request. Try again later.",
+    );
+  return response.json();
+}
+function simplify(i) {
+  return {
+    id: i.number,
+    title: i.title.slice(0, 180),
+    reason: i.state_reason || "closed",
+    closed: i.closed_at,
+    updated: i.updated_at,
+    count: i.comments,
+  };
+}
+function reference(repo, i, comments) {
+  if (i.reason !== "duplicate") return;
+  for (const c of comments) {
+    if (!["OWNER", "COLLABORATOR", "MEMBER"].includes(c.author_association))
+      continue;
+    const m = c.body
+      ?.replace(/^>.*$/gm, "")
+      .match(
+        /(?:duplicate of|tracking (?:this )?in|tracked (?:by|in)|we(?:'re| are) using)\s+(?:\[)?(?:#|https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/)(\d+)\b/i,
+      );
+    if (m && (!m[1] || m[1].toLowerCase() === repo) && +m[2] !== i.id)
+      return +m[2];
+  }
+}
+export function thread(repo, i, comments) {
+  const replies = comments
+    .filter(
+      (c) =>
+        c.created_at > i.closed &&
+        c.user?.type === "User" &&
+        !/\[bot\]$/i.test(c.user.login),
+    )
+    .map((c) => {
+      const body = clean(c.body).slice(0, 720);
+      return {
+        id: c.id,
+        author: c.user.login,
+        at: c.created_at,
+        body,
+        key: hash([c.id, c.updated_at, body].join("|")).slice(0, 20),
+      };
+    })
+    .filter((c) => c.body)
+    .sort((a, b) => b.at.localeCompare(a.at));
+  return {
+    ...i,
+    parent: reference(repo, i, comments),
+    sampled: comments.length < i.count,
+    replies: replies.slice(0, 24),
+    replyCount: replies.length,
+    authors: new Set(replies.map((c) => c.author)).size,
+  };
+}
+export async function scan(value, prev = {}, get = github) {
+  const repo = parseRepo(value);
+  const q = encodeURIComponent(
+    "repo:" + repo + " is:issue is:closed comments:>0",
+  );
+  // Check visibility before sending credentials to any issue endpoint.
+  const meta = await get("/repos/" + repo);
+  if (meta.private !== false || meta.full_name.toLowerCase() !== repo)
+    throw new Fault(404, "Only public repositories can be reviewed.");
+  const search = await get(
+    "/search/issues?q=" + q + "&sort=updated&order=desc&per_page=100",
+  );
+  const pool = search.items
+    .filter(
+      (i) =>
+        !i.pull_request &&
+        i.closed_at &&
+        i.updated_at > i.closed_at &&
+        i.repository_url?.toLowerCase() ===
+          "https://api.github.com/repos/" + repo,
+    )
+    .map(simplify);
+  const threads = [],
+    visited = new Set(),
+    old = prev.threads || [];
+  let calls = 0,
+    failed = 0,
+    err;
+  async function inspect(i) {
+    if (visited.has(i.id)) return;
+    visited.add(i.id);
+    const original = old.find((x) => x.id === i.id);
+    if (
+      original?.updated === i.updated &&
+      original.closed === i.closed &&
+      original.count === i.count
+    ) {
+      threads.push(original);
+      return;
+    }
+    try {
+      calls++;
+      const comments = await get(
+        "/repos/" +
+          repo +
+          "/issues/" +
+          i.id +
+          "/comments?per_page=100&page=" +
+          Math.max(1, Math.ceil(i.count / 100)),
+      );
+      threads.push(thread(repo, i, comments));
+    } catch (e) {
+      failed++;
+      err = e;
+      if (original) threads.push({ ...original, stale: true });
+    }
+  }
+  // Bound enrichment requests. Reuse unchanged threads so successive runs can go deeper.
+  for (
+    let j = 0;
+    j < pool.length && threads.length < 36 && calls < 12;
+    j += 4
+  ) {
+    if (err?.status === 429) break;
+    await Promise.all(pool.slice(j, j + Math.min(4, 12 - calls)).map(inspect));
+  }
+  if (failed && failed === calls) throw err;
+  const parents = [
+    ...new Set(
+      threads.map((t) => t.parent).filter((id) => id && !visited.has(id)),
+    ),
+  ].slice(0, 3);
+  await Promise.all(
+    parents.map(async (id) => {
+      try {
+        const i = await get("/repos/" + repo + "/issues/" + id);
+        if (i.state === "closed" && !i.pull_request) await inspect(simplify(i));
+      } catch {
+        failed++;
+      }
+    }),
+  );
+  return {
+    repo,
+    scannedAt: new Date().toISOString(),
+    checked: search.items.length,
+    failed,
+    incomplete: !!search.incomplete_results,
+    threads: threads.sort((a, b) => b.updated.localeCompare(a.updated)),
+  };
+}

@@ -1,0 +1,121 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseRepo, scan, thread } from "../server/github.mjs";
+import {
+  analyze,
+  groupThreads,
+  localSignal,
+  validateResults,
+} from "../server/signals.mjs";
+const a = {
+  id: 32,
+  closed: "2026-02-14",
+  count: 4,
+  reason: "duplicate",
+  title: "Panel",
+};
+const comment = (id, body, at = "2026-12-01") => ({
+  id,
+  body,
+  created_at: at,
+  user: { type: "User", login: "reporter" },
+});
+const follow = [
+  {
+    ...comment(1, "We are using [#9] to track this", "2026-02-13"),
+    author_association: "MEMBER",
+  },
+  comment(2, "Still happening"),
+  { ...comment(3, "Ping"), user: { type: "Bot" } },
+  comment(4, "> Still happening\nConfirmed fixed on Linux", "2026-12-03"),
+];
+test("only public GitHub paths accepted", () => {
+  assert.equal(parseRepo("https://github.com/Netlify/cli/"), "netlify/cli");
+  for (const invalid of [
+    "foo/..",
+    "bad",
+    "ftp://github.com/foo/bar",
+    "abc/a?q",
+    "https://example.com/org/repo",
+  ])
+    assert.throws(() => parseRepo(invalid));
+});
+test("deduplicates only explicitly linked issues and filters replies", async () => {
+  const t = thread("app/www", a, follow);
+  assert.equal(t.parent, 9);
+  assert.equal(t.replies.length, 2);
+  assert.equal(
+    thread("app/www", a, [comment(5, "duplicate of #3")]).parent,
+    undefined,
+  );
+  const root = thread("app/www", { ...a, id: 9, reason: "completed" }, [
+    comment(9, "Test case"),
+  ]);
+  const data = await analyze({ repo: "app/www", threads: [t, root] });
+  const groups = groupThreads(data);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].replies[0].kind, "confirmed");
+  assert.equal(groups[0].kind, "report");
+  assert.equal(groups[0].threads.length, 2);
+  assert.equal(localSignal("still broken"), "report");
+});
+test("refuses invented evidence, survives failed AI and caches supported evidence", async () => {
+  const batch = [{ key: "1", body: "Still broken here" }];
+  assert.equal(
+    validateResults(batch, [
+      { key: "1", kind: "report", quote: "Invented here" },
+    ]).size,
+    0,
+  );
+  const run = () => ({
+    threads: [thread("app/www", a, [comment(9, "Still broken here")])],
+  });
+  const off = await analyze(
+    run(),
+    {},
+    async () => true,
+    async () => {
+      throw Error();
+    },
+  );
+  assert.equal(off.gateway, "unavailable");
+  const on = await analyze(
+    run(),
+    off,
+    async () => true,
+    (b) =>
+      validateResults(b, [
+        { key: b[0].key, kind: "report", quote: "Still broken" },
+      ]),
+  );
+  const cached = await analyze(
+    run(),
+    on,
+    async () => assert.fail(),
+    () => {},
+  );
+  assert.equal(cached.threads[0].replies[0].source, "gateway");
+});
+test("avoids refetching unchanged discussions", async () => {
+  let calls = 0;
+  const get = async (path) =>
+    path.includes("/comments?")
+      ? (calls++, follow)
+      : path.startsWith("/search")
+        ? {
+            items: [
+              {
+                number: 32,
+                title: "Panel",
+                closed_at: a.closed,
+                updated_at: "2026-12-04",
+                comments: 4,
+                repository_url: "https://api.github.com/repos/app/www",
+              },
+            ],
+          }
+        : { private: false, full_name: "app/www" };
+  const data = await scan("app/www", {}, get);
+  await scan("app/www", data, get);
+  assert.equal(calls, 1);
+});
