@@ -204,7 +204,7 @@ test("both model calls are budgeted and validated snapshot reuse costs no new ba
     assert.match(payload.messages[0].content, /untrusted/);
     const key = item.replies?.[0].key ?? item.key;
     assert.equal(key, "r1");
-    const quote = "Still broken";
+    const quote = "r1.q1";
     const result = item.replies
       ? {
           id: item.id,

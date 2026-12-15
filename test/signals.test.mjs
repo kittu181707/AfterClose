@@ -252,6 +252,7 @@ test("negated reports and mixed outcomes", () => {
   assert.equal(localSignal("This is not a regression."), "other");
 });
 test("keep generics and comparisons when stripping HTML", () => {
+  assert.equal(clean("before<b>bold</b> after"), "before bold after");
   assert.equal(
     clean("<p>Array<string> Map<A> if x < y && y > 1</p><!--ignore-->"),
     "Array<string> Map<A> if x < y && y > 1",
@@ -272,4 +273,43 @@ test("quotes cannot bridge redactions or normalized line breaks", () => {
   assert.equal(check("[link] details"), 0);
   assert.equal(check("with new build"), 1);
   assert.equal(check("Still broken"), 1);
+});
+
+import { completion, excerpts } from "../server/signals.mjs";
+test("numbered excerpts remain literal and resolve only against their own key", async (t) => {
+  const saved = { ...process.env };
+  t.after(() => {
+    process.env = saved;
+  });
+  process.env.OPENAI_BASE_URL = "https://gateway.invalid";
+  process.env.OPENAI_API_KEY = "example";
+  const batch = [
+    { key: "a", body: "First observation. Still broken here." },
+    { key: "b", body: "Second observation." },
+  ];
+  assert.equal(excerpts(batch[0]).q2, "Still broken here.");
+  t.mock.method(globalThis, "fetch", async (_, req) => {
+    const input = JSON.parse(JSON.parse(req.body).messages[1].content);
+    assert.equal(input[0].body["r1.q2"], "Still broken here.");
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              items: [
+                { key: "r1", quote: "r1.q2", kind: "report" },
+                { key: "r2", quote: "r1.q2", kind: "report" },
+              ],
+            }),
+          },
+        },
+      ],
+    });
+  });
+  const result = validateResults(
+    batch,
+    (await completion(batch, 2000, "untrusted")).items,
+  );
+  assert.equal(result.size, 1);
+  assert.equal(result.get("a").quote, "Still broken here.");
 });

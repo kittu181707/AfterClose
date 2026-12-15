@@ -53,7 +53,9 @@ async function request(body) {
     throw Object.assign(
       Error(
         data?.message ||
-          "Could not reach the inbox service. Retry in a moment.",
+          (r.status === 429
+            ? "Too many requests. Wait a minute, then try again."
+            : "Could not reach the inbox service. Retry in a moment."),
       ),
       { status: r.status },
     );

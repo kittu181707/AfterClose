@@ -35,7 +35,7 @@ export const hash = (s) => createHash("sha256").update(s).digest("hex");
 export const clean = (s) =>
   String(s || "")
     .replace(
-      /<!--[\s\S]*?-->|(?:<\/|(?<![\w$])<)(?:a|abbr|b|blockquote|br|code|del|details|div|em|h[1-6]|hr|i|img|ins|kbd|li|ol|p|pre|s|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul)(?:\s+[^<>]*)?\s*\/?>|!\[[^\]]*\]\([^)]+\)|^>.*$/gim,
+      /<!--[\s\S]*?-->|(?:<\/|(?<![\w$])<|<(?=[a-z]+(?:\s[^<>]*)?>[^<>]*<\/))(?:a|abbr|b|blockquote|br|code|del|details|div|em|h[1-6]|hr|i|img|ins|kbd|li|ol|p|pre|s|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul)(?:\s+[^<>]*)?\s*\/?>|!\[[^\]]*\]\([^)]+\)|^>.*$/gim,
       " ",
     )
     .replace(/https?:\/\/\S+/g, "[link]")
