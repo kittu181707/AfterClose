@@ -73,9 +73,47 @@ test("a late version survives truncation and an optional release failure clears 
   };
   const s = await scan("app/www#3", {}, reader);
   const r = s.threads[0].replies[0];
+  assert.equal(s.threads[0].firstRelease.version, "2.10.0");
+  assert(s.threads[0].firstRelease.covered);
   assert.equal(r.body.length, 720);
   assert.equal(r.releases[0].version, "2.10.0");
   const second = await scan("app/www#3", s, reader);
+  assert.equal(second.threads[0].firstRelease, null);
   assert.deepEqual(second.threads[0].replies[0].releases, []);
   assert.equal(n, 2);
+});
+test("an older release page can establish the first release and missing pages keep sample links", async () => {
+  let fail = false;
+  const get = async (path) => {
+    if (path === "/repos/a/r") return { private: false, full_name: "a/r" };
+    if (path.endsWith("page=2")) {
+      if (fail) throw Error();
+      return [release("v1.0.1", 12), release("v1.0.0", 10)];
+    }
+    if (path.includes("releases?"))
+      return Array.from({ length: 30 }, (_, i) => release("v2.0." + i, 13));
+    if (path.includes("comments?"))
+      return [
+        {
+          id: 2,
+          user: { type: "User", login: "a" },
+          created_at: "2026-02-14",
+          body: "Still happens in v2.0.0",
+        },
+      ];
+    return {
+      number: 2,
+      closed_at: "2026-02-11",
+      updated_at: "2026-02-14",
+      comments: 1,
+      repository_url: "https://api.github.com/repos/a/r",
+    };
+  };
+  const first = (await scan("a/r#2", {}, get)).threads[0];
+  assert.equal(first.firstRelease.version, "1.0.1");
+  assert(first.firstRelease.covered);
+  fail = true;
+  const next = (await scan("a/r#2", {}, get)).threads[0];
+  assert(!next.firstRelease.covered);
+  assert.equal(next.replies[0].releases[0].version, "2.0.0");
 });

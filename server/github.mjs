@@ -177,11 +177,11 @@ export async function scan(
   reader = github,
   deadline = Infinity,
 ) {
-  const get = (path, reportAccess) => {
+  const get = (path, reportAccess, timeout = 11000) => {
     const remaining = deadline - Date.now();
     if (remaining < 500)
       throw new Fault(503, "GitHub scan timed out. Please retry.");
-    return reader(path, Math.min(11000, remaining), reportAccess);
+    return reader(path, Math.min(timeout, remaining), reportAccess);
   };
   const [repo, focus] = parseRepo(value).split("#");
   const q = encodeURIComponent(
@@ -194,10 +194,10 @@ export async function scan(
   });
   if (meta.private !== false || meta.full_name.toLowerCase() !== repo)
     throw new Fault(404, "Only public repositories can be reviewed.");
+  const releasePath = "/repos/" + repo + "/releases?per_page=30";
   const releases = Promise.resolve()
-    .then(() => get("/repos/" + repo + "/releases?per_page=30"))
-    .then(stableReleases)
-    .catch(() => []);
+    .then(() => get(releasePath))
+    .catch(() => null);
   const direct = focus
     ? await get("/repos/" + repo + "/issues/" + focus)
     : null;
@@ -284,10 +284,42 @@ export async function scan(
       }
     }),
   );
-  const stable = await releases;
-  for (const t of threads)
+  let page = await releases,
+    stable = stableReleases(page),
+    complete = Array.isArray(page) && page.length < 30;
+  // A late page failure must not discard already matched versions.
+  const oldest = Math.min(
+    ...threads.filter((t) => t.replies.length).map((t) => Date.parse(t.closed)),
+  );
+  for (
+    let n = 2;
+    n <= 3 && page?.length === 30 && deadline - Date.now() > 9000;
+    n++
+  ) {
+    if (stable.some((r) => Date.parse(r.at) <= oldest)) break;
+    try {
+      page = await get(releasePath + "&page=" + n, undefined, 4000);
+      stable = stableReleases(page)
+        .concat(stable)
+        .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      complete = Array.isArray(page) && page.length < 30;
+    } catch {
+      break;
+    }
+  }
+  for (const t of threads) {
+    const first = stable.find((r) => Date.parse(r.at) > Date.parse(t.closed));
+    t.firstRelease = first
+      ? {
+          ...first,
+          covered:
+            complete ||
+            stable.some((r) => Date.parse(r.at) <= Date.parse(t.closed)),
+        }
+      : null;
     for (const c of t.replies)
       c.releases = versionEvidence(stable, t.closed, c);
+  }
   return {
     repo,
     focus,

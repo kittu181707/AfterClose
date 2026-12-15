@@ -46,6 +46,7 @@ import {
   X,
   Undo2,
 } from "lucide-react";
+import { Timeline, Coverage } from "./Timeline.jsx";
 import { CatchUp } from "./Today";
 import { inQueue } from "./visits";
 import { motion } from "motion/react";
@@ -646,6 +647,7 @@ function Investigation({ data, item, decide, name, busy, back }) {
                 ))}
             </>
           )}
+          <Timeline item={item} />
           <Related data={data} item={item} />
           <Evidence item={item} />
         </motion.div>
@@ -921,6 +923,7 @@ export default function Inbox({
               {data.error || "GitHub didn’t return all the requested data."}
             </p>
           )}
+          <Coverage items={data.items} />
           <div className="tabs">
             {Object.entries(states).map(([v, title]) => (
               <button

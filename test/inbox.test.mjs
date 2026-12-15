@@ -306,3 +306,34 @@ test("webhook tests use only the stored URL and fixed text and enforce three att
   );
   assert.equal((await send()).code, 200);
 });
+test("database archives full verified verdicts once and keeps history through a missing result", async () => {
+  const repo = "dev/history";
+  const { token } = await call("create", { repo });
+  const save = (v) =>
+    pool.query(
+      "UPDATE ac_sources SET snapshot=jsonb_set(snapshot,'{verdicts}', $2::jsonb) WHERE repo=$1",
+      [repo, JSON.stringify({ 4: v })],
+    );
+  const first = {
+    source: "gateway",
+    completed: true,
+    value: "still_broken",
+    citations: [{ key: "a", quote: "Still broken" }],
+    reason: "Persistent",
+  };
+  await save(first);
+  await save(first);
+  await save({ value: "unclear" });
+  await save({ ...first, value: "holding", reason: "Retested" });
+  const view = await call("read", { token });
+  assert.deepEqual(
+    view.items[0].verdictHistory.map((v) => v.value),
+    ["still_broken", "holding"],
+  );
+  const { rows } = await pool.query(
+    "SELECT verdict FROM ac_verdict_history WHERE repo=$1 ORDER BY id",
+    [repo],
+  );
+  assert.deepEqual(rows[0].verdict, first);
+  assert.equal(rows.length, 2);
+});

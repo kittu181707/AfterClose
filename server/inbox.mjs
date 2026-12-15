@@ -134,14 +134,23 @@ async function fetchRoom(pool, id) {
   return data;
 }
 async function view(pool, id) {
-  const { snapshot, synced, error, digest } = await fetchRoom(pool, id);
+  const { repo, snapshot, synced, error, digest } = await fetchRoom(pool, id);
   if (!snapshot)
     throw new Fault(404, error || "The source is no longer public.");
   const { rows } = await pool.query(
     "SELECT topic,actor,note,status,stamp,revision,changed,until_at FROM ac_decisions WHERE room=$1 ORDER BY revision DESC",
     [id],
   );
-  const items = groupThreads(snapshot).map((item) => {
+  // Keep full evidence server-side. Send the chronological outcomes for visible issues.
+  const groups = groupThreads(snapshot);
+  const { rows: events } = await pool.query(
+    "SELECT topic,recorded_at AS at,verdict->>'value' AS value,(verdict->>'completed')::boolean AS completed,verdict->>'reason' AS reason FROM ac_verdict_history WHERE repo=$1 AND topic=ANY($2::bigint[]) ORDER BY id",
+    [repo, groups.map((i) => i.id)],
+  );
+  const timelines = new Map(groups.map((i) => [i.id, []]));
+  for (const { topic, ...v } of events)
+    timelines.get(Number(topic)).push({ ...v, source: "gateway" });
+  const items = groups.map((item) => {
     const history = rows.filter((x) => x.topic === item.id).slice(0, 12),
       d = history[0];
     const returned = !!d && d.stamp !== item.stamp;
@@ -151,7 +160,14 @@ async function view(pool, id) {
       (d.status === "snoozed" && new Date(d.until_at) <= new Date())
         ? "open"
         : d.status;
-    return { ...item, history, state, returned, revision: d?.revision || 0 };
+    return {
+      ...item,
+      verdictHistory: timelines.get(item.id),
+      history,
+      state,
+      returned,
+      revision: d?.revision || 0,
+    };
   });
   const { threads, verdicts, ...info } = snapshot;
   return {
