@@ -10,11 +10,9 @@
 
 ## The problem
 
-I started the demo with [openai/codex#8445](https://github.com/openai/codex/issues/8445), a report about a VS Code panel going blank. It was closed as a duplicate. A contributor linked to [#8197](https://github.com/openai/codex/issues/8197), which closed in January.
+When I close a GitHub issue, it disappears from my list of open bugs. People can still reply weeks later. Someone might confirm that the fix worked on one platform, while another person posts steps to reproduce the bug on a thread I closed as a duplicate.
 
-**340 days after that issue closed**, someone attached a screenshot and wrote [“Still happening”](https://github.com/openai/codex/issues/8197#issuecomment-7679762752).
-
-If I only checked open issues, I’d miss both threads. Before stand-up, I’d want to know who retested the extension, what they saw and who could check it next.
+If I only check open issues before stand-up, I miss both updates. To decide whether to reopen the bug, I have to track down the related threads, compare the versions people tested and find out whether a teammate is already investigating.
 
 ## What I built
 
@@ -25,6 +23,8 @@ I kept GitHub access read-only. **Copy reopen note** gives me a Markdown draft w
 ![AfterClose home page with a field for a public GitHub repository or closed issue](docs/home.png)
 
 ## Try the demo issue
+
+I started with [openai/codex#8445](https://github.com/openai/codex/issues/8445), a report about a VS Code panel going blank. A contributor linked it to the original issue, [#8197](https://github.com/openai/codex/issues/8197). **340 days after the original closed**, someone attached a screenshot and wrote [“Still happening”](https://github.com/openai/codex/issues/8197#issuecomment-7679762752).
 
 1. Open [AfterClose](https://afterclose-app.netlify.app/), paste the URL below and select **Scan**. No sign-in is required.
 
