@@ -7,12 +7,12 @@ import { resolve } from "node:path";
 function attach(server) {
   let session;
   async function open() {
-    const [{ NetlifyDB }, { getDatabase }, { crewAPI }] = await Promise.all([
+    const [{ NetlifyDB }, { getDatabase }, { inbox }] = await Promise.all([
       import("@netlify/database-dev"),
       import("@netlify/database"),
-      import("./server/crew.mjs"),
+      import("./server/inbox.mjs"),
     ]);
-    const db = new NetlifyDB({ directory: resolve(".fliporder") });
+    const db = new NetlifyDB({ directory: resolve(".afterclose") });
     const connectionString = await db.start();
     await db.applyMigrations(resolve("netlify/database/migrations"));
     const pool = getDatabase({ connectionString }).pool;
@@ -22,14 +22,14 @@ function attach(server) {
       await pool.end();
       await db.stop();
     });
-    return (req) => crewAPI(req, () => pool);
+    return (req) => inbox(req, () => pool);
   }
-  server.middlewares.use("/api/crew", async (req, res) => {
+  server.middlewares.use("/api/inbox", async (req, res) => {
     try {
       session ??= open();
       const handler = await session;
       const response = await handler(
-        new Request("http://localhost/crew", {
+        new Request("http://localhost/api/inbox", {
           method: req.method,
           headers: req.headers,
           body: req.method === "POST" ? req : undefined,
@@ -54,7 +54,7 @@ export default defineConfig({
         ".env.*",
         "*.{crt,pem}",
         "**/.git/**",
-        "**/.fliporder/**",
+        "**/.afterclose/**",
         "**/.netlify/**",
       ],
     },
@@ -62,7 +62,7 @@ export default defineConfig({
   plugins: [
     react(),
     {
-      name: "local-crew",
+      name: "local-inbox",
       apply: "serve",
       configureServer: attach,
       configurePreviewServer: attach,

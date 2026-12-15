@@ -1,8 +1,0 @@
-{
-  "openDesks": ["West", "East"],
-  "signs": [
-    { "name": "A", "from": "West", "to": "B" },
-    { "name": "B", "from": "A", "to": "C" },
-    { "name": "C", "from": "B", "to": "East" }
-  ]
-}

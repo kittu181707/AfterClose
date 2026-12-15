@@ -9,7 +9,7 @@ if not exist "node_modules\.bin\vite.cmd" (
   call npm ci
   if errorlevel 1 goto :failed
 )
-echo Starting FlipOrder locally. Keep this window open while working.
+echo Starting AfterClose locally. Keep this window open while working.
 call npm run dev -- --host 127.0.0.1 --open
 if errorlevel 1 goto :failed
 exit /b 0
@@ -18,6 +18,6 @@ echo Install Node.js 22.14 or newer with npm from https://nodejs.org/ and try ag
 pause
 exit /b 1
 :failed
-echo FlipOrder could not start. Check the messages above.
+echo AfterClose could not start. Check the messages above.
 pause
 exit /b 1

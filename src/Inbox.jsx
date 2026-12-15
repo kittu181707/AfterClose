@@ -1,0 +1,702 @@
+import React, { useState, useMemo, useEffect, useRef } from "react";
+import {
+  ArrowUpRight,
+  ArrowLeft,
+  Clock3,
+  Search,
+  SlidersHorizontal,
+  UserRound,
+  Check,
+  ChevronDown,
+  Copy,
+  Inbox as Tray,
+  History,
+  ExternalLink,
+  Info,
+  Plus,
+  MessageSquare,
+  GitFork,
+  X,
+  Undo2,
+} from "lucide-react";
+import { motion } from "motion/react";
+import { copy } from "./clipboard";
+const types = {
+  report: "Still happening",
+  evidence: "New evidence",
+  confirmed: "Fix confirmed",
+  request: "Follow-up",
+  other: "Discussion",
+};
+const states = {
+  open: "Inbox",
+  claimed: "Claimed",
+  snoozed: "Later",
+  reviewed: "Reviewed",
+};
+const day = (s) =>
+  new Date(s).toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+const time = (s) =>
+  new Date(s).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+const base = (repo, id) => "https://github.com/" + repo + "/issues/" + id;
+const href = (repo, c) => base(repo, c.issue) + "#issuecomment-" + c.id;
+const external = { target: "_blank", rel: "noopener noreferrer" };
+const ago = (s) => {
+  const minutes = Math.max(0, (Date.now() - Date.parse(s)) / 60000);
+  return minutes < 1
+    ? "Now"
+    : minutes < 60
+      ? Math.floor(minutes) + "m"
+      : minutes < 1440
+        ? Math.floor(minutes / 60) + "h"
+        : minutes < 43200
+          ? Math.floor(minutes / 1440) + "d"
+          : day(s);
+};
+function Tag({ value }) {
+  return (
+    <span className={"tag " + value}>
+      <i />
+      {types[value]}
+    </span>
+  );
+}
+function Chart({ item, active, pick }) {
+  const [hover, set] = useState(null);
+  const rows = item.threads;
+  const from = Math.min(...rows.map((t) => Date.parse(t.closed))),
+    to = Math.max(
+      Date.parse(item.latest),
+      ...rows.map((t) => Date.parse(t.closed)),
+    );
+  const points = item.replies.slice().reverse();
+  const x = (date) =>
+    5 + (90 * (Date.parse(date) - from)) / Math.max(1, to - from);
+  const y = (index) => 42 + index * 52;
+  const height = 58 + 52 * (rows.length - 1);
+  const marker = hover || active;
+  const stacks = {};
+  return (
+    <div className="chart">
+      <div className="row">
+        <span className="mono">After closure</span>
+        <span>
+          {points.length} {points.length === 1 ? "reply" : "replies"} shown
+        </span>
+      </div>
+      <div className="plot" style={{ height }}>
+        <svg width="100%" height="100%" aria-hidden="true">
+          {rows.map((t, j) => (
+            <g key={t.id}>
+              <line
+                x1={x(t.closed) + "%"}
+                x2="96%"
+                y1={y(j)}
+                y2={y(j)}
+                stroke="#969795"
+                strokeDasharray="3 4"
+              />
+              {j > 0 && (
+                <line
+                  x1={x(t.closed) + "%"}
+                  x2={Math.max(x(rows[0].closed), x(t.closed) + 3) + "%"}
+                  y1={y(j)}
+                  y2={y(0)}
+                  stroke="#bcbfbb"
+                />
+              )}
+              <circle cx={x(t.closed) + "%"} cy={y(j)} r="6" fill="#18191a" />
+            </g>
+          ))}
+        </svg>
+        {rows.map((t, j) => (
+          <a
+            key={t.id}
+            className="label"
+            style={{ left: Math.min(x(t.closed), 80) + "%", top: y(j) - 30 }}
+            href={base(item.repo, t.id)}
+            {...external}
+          >
+            #{t.id}
+          </a>
+        ))}
+        {points.map((c, i) => {
+          const k = c.issue + "-" + Math.floor(x(c.at) / 3);
+          stacks[k] = (stacks[k] || 0) + 1;
+          return (
+            <button
+              key={c.id}
+              className={
+                "point " + c.kind + (marker?.id === c.id ? " active" : "")
+              }
+              style={{
+                left: x(c.at) + "%",
+                top:
+                  y(rows.findIndex((t) => t.id === c.issue)) -
+                  ((stacks[k] - 1) % 4) * 8,
+                animationDelay: i * 12 + "ms",
+              }}
+              aria-label={types[c.kind] + " " + time(c.at) + " by " + c.author}
+              onMouseEnter={() => set(c)}
+              onMouseLeave={() => set(null)}
+              onFocus={() => set(c)}
+              onBlur={() => set(null)}
+              onClick={() => pick(c)}
+            />
+          );
+        })}
+      </div>
+      <div className="row dates">
+        <span>{day(from)}</span>
+        <span>
+          {marker ? types[marker.kind] + " · " + day(marker.at) : day(to)}
+        </span>
+      </div>
+    </div>
+  );
+}
+function Evidence({ item }) {
+  const [filter, show] = useState("all"),
+    [mark, select] = useState(null),
+    [copied, notify] = useState("");
+  const rows = item.replies.filter(
+    (c) => filter === "all" || c.kind === filter,
+  );
+  const count = item.threads.reduce((n, t) => n + t.replyCount, 0);
+
+  function pick(c) {
+    show("all");
+    select(c);
+    requestAnimationFrame(() =>
+      document.getElementById("r" + c.id)?.scrollIntoView({ block: "center" }),
+    );
+  }
+  const summary = [
+    item.title,
+    base(item.repo, item.id),
+    ...item.replies
+      .slice(0, 4)
+      .map(
+        (c) =>
+          types[c.kind] +
+          " · " +
+          day(c.at) +
+          " — " +
+          (c.quote || c.body.slice(0, 160)) +
+          " " +
+          href(item.repo, c),
+      ),
+  ].join("\n\n");
+  return (
+    <>
+      <div className="metrics">
+        <span>
+          <strong>{count}</strong> follow-up{count === 1 ? "" : "s"}
+        </span>
+        <span>
+          <strong>{new Set(item.replies.map((c) => c.author)).size}</strong>{" "}
+          authors shown
+        </span>
+        <span>
+          <strong>{item.threads.length}</strong> thread
+          {item.threads.length === 1 ? "" : "s"}
+        </span>
+        <button
+          className="small"
+          onClick={async () =>
+            notify((await copy(summary)) ? "Copied" : "Copy manually")
+          }
+        >
+          <Copy />
+          {copied || "Copy brief"}
+        </button>
+      </div>
+      {copied === "Copy manually" && (
+        <textarea readOnly value={summary} onFocus={(e) => e.target.select()} />
+      )}
+      <Chart item={item} active={mark} pick={pick} />
+      {item.threads.map((t) => (
+        <div key={t.id} className="thread">
+          <a href={base(item.repo, t.id)} {...external}>
+            #{t.id} · {t.reason.replaceAll("_", " ")} · {day(t.closed)}{" "}
+            <ArrowUpRight />
+          </a>
+          {t.reference && (
+            <a
+              href={base(item.repo, t.id) + "#issuecomment-" + t.reference}
+              {...external}
+            >
+              <GitFork />
+              Linked to #{t.parent}
+            </a>
+          )}
+          {t.sampled && <span>Partial page</span>}
+          {t.stale && <span>Cached</span>}
+        </div>
+      ))}
+      {item.missing && (
+        <p>Referenced issue outside this scan. Showing the linked thread.</p>
+      )}
+      <div className="row evidenceTitle">
+        <h3>Evidence</h3>
+        <select
+          aria-label="Filter evidence"
+          value={filter}
+          onChange={(e) => show(e.target.value)}
+        >
+          <option value="all">All replies</option>
+          {item.topics.map((t) => (
+            <option key={t} value={t}>
+              {types[t]}
+            </option>
+          ))}
+        </select>
+      </div>
+      {count > item.replies.length && (
+        <p className="muted">Showing up to 24 recent replies per thread.</p>
+      )}
+      {rows.map((c) => {
+        const ix = c.quote ? c.body.indexOf(c.quote) : -1;
+        return (
+          <article
+            key={c.id}
+            id={"r" + c.id}
+            className={mark?.id === c.id ? "highlight" : ""}
+            onClick={() => select(c)}
+          >
+            <div className="row">
+              <strong>@{c.author}</strong>
+              <a href={href(item.repo, c)} {...external}>
+                #{c.issue} · {day(c.at)} <ArrowUpRight />
+              </a>
+            </div>
+            <p>
+              {ix < 0 ? (
+                c.body
+              ) : (
+                <>
+                  {c.body.slice(0, ix)}
+                  <mark>{c.quote}</mark>
+                  {c.body.slice(ix + c.quote.length)}
+                </>
+              )}
+            </p>
+            <div className="row">
+              <Tag value={c.kind} />
+              <small>
+                {c.source === "gateway"
+                  ? "AI Gateway · matched excerpt"
+                  : "Rule-based"}
+              </small>
+            </div>
+          </article>
+        );
+      })}
+      <p className="muted end">
+        Labels describe user reports. Open the original comment to verify
+        context before acting.
+      </p>
+    </>
+  );
+}
+function Investigation({ item, decide, name, busy, back }) {
+  const [draft, setDraft] = useState(null),
+    [actor, type] = useState(name),
+    [note, edit] = useState(""),
+    [log, expand] = useState(false);
+  const action = draft?.status;
+  function act(status) {
+    setDraft(
+      status
+        ? { status, topic: item.id, stamp: item.stamp, revision: item.revision }
+        : null,
+    );
+  }
+  const stale =
+    draft && (draft.stamp !== item.stamp || draft.revision !== item.revision);
+  const panel = useRef();
+  useEffect(() => {
+    panel.current.scrollTop = 0;
+  }, [item.id]);
+  const latest = item.history[0];
+  return (
+    <section className="detail" ref={panel}>
+      <div className="detailWrap">
+        <div className="row path">
+          <button className="mobileBack" onClick={back}>
+            <ArrowLeft />
+            Inbox
+          </button>
+          <span className="mono">Investigation / #{item.id}</span>
+          <a className="small" href={base(item.repo, item.id)} {...external}>
+            View issue <ExternalLink />
+          </a>
+        </div>
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+        >
+          <div className="labels">
+            <Tag value={item.kind} />
+            {item.returned && (
+              <span className="returned">New since review</span>
+            )}
+            {item.topics.includes("report") &&
+              item.topics.includes("confirmed") && <small>Mixed reports</small>}
+          </div>
+          <h2>{item.title}</h2>
+          <div className="actions">
+            {item.state !== "reviewed" && (
+              <button className="black" onClick={() => act("reviewed")}>
+                <Check />
+                Mark reviewed
+              </button>
+            )}
+            {item.state !== "claimed" && (
+              <button className="outline" onClick={() => act("claimed")}>
+                <UserRound />
+                Claim
+              </button>
+            )}
+            {item.state === "open" ? (
+              <button className="outline" onClick={() => act("snoozed")}>
+                <Clock3 />
+                Later
+              </button>
+            ) : (
+              <button className="outline" onClick={() => act("open")}>
+                <Undo2 />
+                To inbox
+              </button>
+            )}
+          </div>
+          {action && (
+            <form
+              className="review"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (await decide({ actor: actor.trim(), note, ...draft })) {
+                  act("");
+                  edit("");
+                }
+              }}
+            >
+              <div className="row">
+                <b>
+                  {
+                    {
+                      reviewed: "Mark as reviewed",
+                      snoozed: "Snooze for 24 hours",
+                      claimed: "Claim investigation",
+                      open: "Return to inbox",
+                    }[action]
+                  }
+                </b>
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label="Cancel"
+                  onClick={() => act("")}
+                >
+                  <X />
+                </button>
+              </div>
+              <input
+                required
+                maxLength="40"
+                aria-label="Display name"
+                autoFocus
+                placeholder="Display name"
+                value={actor}
+                onChange={(e) => type(e.target.value)}
+              />
+              <textarea
+                aria-label="Team note"
+                maxLength={500}
+                rows={2}
+                placeholder="Add a note for your team (optional)"
+                value={note}
+                onChange={(e) => edit(e.target.value)}
+              />
+              <div className="row">
+                <small>
+                  {stale
+                    ? "Activity changed. Close and review before saving."
+                    : "Only updates this workspace."}
+                </small>
+                <button
+                  className="black"
+                  disabled={busy || stale || !actor.trim()}
+                >
+                  Save
+                </button>
+              </div>
+            </form>
+          )}
+          {latest && (
+            <>
+              <button className="history" onClick={() => expand(!log)}>
+                <History />
+                {states[latest.status]} · {latest.actor} ·{" "}
+                {time(latest.changed)} <ChevronDown />
+              </button>
+              {log &&
+                item.history.map((d) => (
+                  <div className="event" key={d.revision}>
+                    <strong>
+                      {d.actor} · {states[d.status]}
+                    </strong>{" "}
+                    · {time(d.changed)}
+                    {d.note && <p>{d.note}</p>}
+                  </div>
+                ))}
+            </>
+          )}
+          <Evidence item={item} />
+        </motion.div>
+      </div>
+    </section>
+  );
+}
+export default function Inbox({ data, name, busy, decide, open }) {
+  const [state, choose] = useState("open"),
+    [kind, filter] = useState(""),
+    [query, search] = useState(""),
+    [selected, pick] = useState(null),
+    [mobile, zoom] = useState(false),
+    [info, about] = useState(false);
+  const list = useMemo(
+    () =>
+      data.items.filter(
+        (i) =>
+          i.state === state &&
+          (!kind || i.topics.includes(kind)) &&
+          (!query ||
+            [
+              i.title,
+              "#" + i.id,
+              ...i.replies.map((c) => c.author + " " + c.body + " #" + c.issue),
+            ].some((t) =>
+              t.toLowerCase().includes(query.trim().toLowerCase()),
+            )),
+      ),
+    [data, state, kind, query],
+  );
+  const item = list.find((i) => i.id === selected) || list[0];
+  const move = (id) => {
+    pick(id);
+    zoom(true);
+  };
+  useEffect(() => {
+    function key(e) {
+      if (
+        /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) ||
+        document.querySelector("dialog[open]") ||
+        e.ctrlKey ||
+        e.metaKey
+      )
+        return;
+      if (e.key === "Escape") zoom(false);
+      if (e.key === "/") {
+        e.preventDefault();
+        document.querySelector(".search input")?.focus();
+      }
+      if (!item || !["j", "k"].includes(e.key)) return;
+      const next = list[list.indexOf(item) + (e.key === "j" ? 1 : -1)];
+      if (next) {
+        move(next.id);
+        document
+          .getElementById("t" + next.id)
+          ?.scrollIntoView({ block: "nearest" });
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [list, item]);
+  return (
+    <main className={"inbox " + (mobile && item ? "focused" : "")}>
+      <aside>
+        <div className="filters">
+          <div className="row">
+            <h1>Follow-ups</h1>
+            <button
+              aria-label="Scan details"
+              className="small"
+              onClick={() => about(!info)}
+            >
+              <Info />
+              {busy ? "Syncing" : ago(data.scannedAt)}
+            </button>
+          </div>
+          {info && (
+            <div className="info">
+              <b>
+                {data.checked} issues checked · {data.inspected} threads read
+              </b>
+              <p>
+                Scanned {time(data.scannedAt)}. Scans refresh at most every 20
+                minutes. Up to 100 recently updated closed issues are checked.
+                We read a limited set of comment pages, excluding bots and empty
+                replies.
+              </p>
+              <p>
+                AI Gateway · {data.gateway}. Labels without verified AI excerpts
+                use rules. Shared inboxes sync every 30 seconds.
+              </p>
+              <button onClick={() => open("privacy")}>
+                Data & privacy <ArrowUpRight />
+              </button>
+            </div>
+          )}
+          {(!!data.failed || data.incomplete || data.error) && (
+            <p className="warn">
+              {data.error || "Partial scan. Some GitHub data was unavailable."}
+            </p>
+          )}
+          <div className="tabs">
+            {Object.entries(states).map(([v, title]) => (
+              <button
+                key={v}
+                aria-pressed={state === v}
+                onClick={() => {
+                  choose(v);
+                  pick(null);
+                  filter("");
+                  search("");
+                }}
+              >
+                {title}
+                {v === "open" && (
+                  <b>{data.items.filter((i) => i.state === "open").length}</b>
+                )}
+              </button>
+            ))}
+          </div>
+          <div className="row find">
+            <label className="search">
+              <Search />
+              <input
+                aria-label="Search issues"
+                placeholder="Find an issue or author"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              {query && (
+                <button aria-label="Clear search" onClick={() => search("")}>
+                  <X />
+                </button>
+              )}
+            </label>
+            <label className={"dropdown " + (kind ? "on" : "")}>
+              <SlidersHorizontal />
+              <select
+                aria-label="Filter by signal"
+                value={kind}
+                onChange={(e) => filter(e.target.value)}
+              >
+                <option value="">All signals</option>
+                {Object.entries(types).map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {kind && (
+            <button className="chip" onClick={() => filter("")}>
+              {types[kind]} <X />
+            </button>
+          )}
+        </div>
+        <div className="queue">
+          {list.map((i) => (
+            <button
+              id={"t" + i.id}
+              className={"card " + (item === i ? "selected" : "")}
+              key={i.id}
+              onClick={() => move(i.id)}
+            >
+              <div className="row">
+                <Tag value={i.kind} />
+                <small>{ago(i.latest)}</small>
+              </div>
+              <h3>{i.title}</h3>
+              <div className="meta">
+                <span>#{i.id}</span>
+                <MessageSquare />
+                {i.replies.length}
+                {i.threads.length > 1 && (
+                  <>
+                    <GitFork />
+                    {i.threads.length}
+                  </>
+                )}
+                {i.returned ? (
+                  <b>New evidence</b>
+                ) : (
+                  i.history[0] && <span>{i.history[0].actor}</span>
+                )}
+              </div>
+            </button>
+          ))}
+          {!item && (
+            <div className="empty">
+              <Tray />
+              <h3>
+                {query || kind
+                  ? "No matches"
+                  : data.items.length
+                    ? "Nothing here"
+                    : "No follow-ups found"}
+              </h3>
+              <p>
+                {query || kind
+                  ? "Try another filter."
+                  : data.items.length
+                    ? "Switch tabs to see other reviews."
+                    : "No qualifying replies in the threads checked. Try another public repository or a closed issue."}
+              </p>
+              <button className="outline" onClick={() => open("rooms")}>
+                Workspaces
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="queueFoot">
+          <span>J / K &nbsp; Navigate</span>
+          <button onClick={() => open("rooms")}>
+            <Plus />
+            New scan
+          </button>
+        </div>
+      </aside>
+      {item ? (
+        <Investigation
+          {...{ item, busy, name }}
+          decide={async (fields) => {
+            const ok = await decide(fields);
+            if (ok) zoom(false);
+            return ok;
+          }}
+          key={item.id}
+          back={() => zoom(false)}
+        />
+      ) : (
+        <div className="rest">
+          <img alt="" src="/mark.svg" />
+          Select a follow-up to read its history.
+        </div>
+      )}
+    </main>
+  );
+}
