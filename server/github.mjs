@@ -1,3 +1,8 @@
+import {
+  mentionedVersions,
+  stableReleases,
+  versionEvidence,
+} from "./releases.mjs";
 import { createHash } from "node:crypto";
 
 export class Fault extends Error {
@@ -108,12 +113,15 @@ export function thread(repo, i, comments) {
         !/\[bot\]$/i.test(c.user.login),
     )
     .map((c) => {
-      const body = clean(c.body).slice(0, 720);
+      const full = clean(c.body);
+      const versions = mentionedVersions(full);
+      const body = full.slice(0, 720);
       return {
         id: c.id,
         author: c.user.login,
         at: c.created_at,
         body,
+        versions,
         key: hash([c.id, c.updated_at, body].join("|")).slice(0, 20),
       };
     })
@@ -148,6 +156,10 @@ export async function scan(
   const meta = await get("/repos/" + repo);
   if (meta.private !== false || meta.full_name.toLowerCase() !== repo)
     throw new Fault(404, "Only public repositories can be reviewed.");
+  const releases = Promise.resolve()
+    .then(() => get("/repos/" + repo + "/releases?per_page=30"))
+    .then(stableReleases)
+    .catch(() => []);
   const direct = focus
     ? await get("/repos/" + repo + "/issues/" + focus)
     : null;
@@ -180,6 +192,7 @@ export async function scan(
     const original = old.find((x) => x.id === i.id);
     if (
       !original?.stale &&
+      original?.replies.every((c) => Array.isArray(c.versions)) &&
       original?.updated === i.updated &&
       original.closed === i.closed &&
       original.count === i.count
@@ -231,6 +244,10 @@ export async function scan(
       }
     }),
   );
+  const stable = await releases;
+  for (const t of threads)
+    for (const c of t.replies)
+      c.releases = versionEvidence(stable, t.closed, c);
   return {
     repo,
     focus,

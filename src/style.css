@@ -1933,3 +1933,14 @@ article.highlight {
 .briefList .row {
   flex-wrap: wrap;
 }
+
+.version {
+  justify-content: flex-start;
+  gap: 5px;
+  color: #255fa7;
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+.version svg {
+  width: 15px;
+}

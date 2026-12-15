@@ -61,6 +61,8 @@ const time = (s) =>
     hour: "numeric",
     minute: "2-digit",
   });
+const baseRelease = (repo, tag) =>
+  "https://github.com/" + repo + "/releases/tag/" + encodeURIComponent(tag);
 const base = (repo, id) => "https://github.com/" + repo + "/issues/" + id;
 const href = (repo, c) => base(repo, c.issue) + "#issuecomment-" + c.id;
 const external = { target: "_blank", rel: "noopener noreferrer" };
@@ -372,6 +374,17 @@ function Evidence({ item }) {
                 </>
               )}
             </p>
+            {c.releases?.map((r) => (
+              <a
+                key={r.tag}
+                className="version"
+                href={baseRelease(item.repo, r.tag)}
+                {...external}
+              >
+                {c.kind === "report" ? "Reported on" : "Mentions"} v{r.version},
+                released after this issue closed <ArrowUpRight />
+              </a>
+            ))}
             <div className="row">
               <Tag value={c.kind} />
               <small>
