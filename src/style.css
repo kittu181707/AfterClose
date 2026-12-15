@@ -1986,3 +1986,17 @@ article.highlight {
     min-height: 180px;
   }
 }
+
+.digest {
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+
+.related {
+  margin-top: 22px;
+}
+.related a {
+  border-color: #9974bf;
+}

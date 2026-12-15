@@ -432,7 +432,33 @@ function CopyNote({ item }) {
     </>
   );
 }
-function Investigation({ item, decide, name, busy, back }) {
+function Related({ data, item }) {
+  const pairs = data.pairs?.filter((pair) =>
+    pair.some((x) => x.id === item.id),
+  );
+  if (!pairs?.length) return null;
+  return pairs.map((pair) => (
+    <section key={pair.map((s) => s.id).join("-")} className="outcome related">
+      <h3>Possible duplicate</h3>
+      <p>
+        AI Gateway found a similar symptom. Review both threads before deciding.
+      </p>
+      {pair.map((side) => {
+        const topic = data.items.find((i) => i.id === side.id);
+        const reply = topic?.replies.find((c) => c.key === side.key);
+        return reply ? (
+          <a key={side.id} href={href(item.repo, reply)} {...external}>
+            <span>
+              <b>#{side.id}</b> · “{side.quote}”
+            </span>
+            <ArrowUpRight />
+          </a>
+        ) : null;
+      })}
+    </section>
+  ));
+}
+function Investigation({ data, item, decide, name, busy, back }) {
   const [draft, setDraft] = useState(null),
     [actor, type] = useState(name),
     [note, edit] = useState(""),
@@ -599,6 +625,7 @@ function Investigation({ item, decide, name, busy, back }) {
                 ))}
             </>
           )}
+          <Related data={data} item={item} />
           <Evidence item={item} />
         </motion.div>
       </div>
@@ -827,11 +854,16 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
               </p>
               <p>
                 Netlify AI Gateway · Labels {data.gateway} · Verdicts{" "}
-                {data.verdictGateway || "pending"}. Labels without verified AI
-                excerpts use rules. Verdicts without verified evidence stay
-                unclear. Active inboxes sync every 30 seconds and pause after
-                two idle minutes. Use J and K to move between issues, or / to
-                search.
+                {data.verdictGateway || "pending"}.{" "}
+                {
+                  data.items.filter((i) => i.verdict?.source === "gateway")
+                    .length
+                }{" "}
+                of {data.items.length} investigations assessed. Labels without
+                verified AI excerpts use rules. Verdicts without verified
+                evidence stay unclear. Active inboxes sync every 30 seconds and
+                pause after two idle minutes. Use J and K to move between
+                issues, or / to search.
               </p>
               <button onClick={() => open("privacy")}>
                 Data & privacy <ArrowUpRight />
@@ -1002,7 +1034,7 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
       )}
       {item ? (
         <Investigation
-          {...{ item, busy, name }}
+          {...{ data, item, busy, name }}
           decide={async (fields) => {
             const ok = await decide(fields);
             if (ok) zoom(false);

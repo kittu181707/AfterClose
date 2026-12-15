@@ -228,6 +228,69 @@ function Landing({ open, load, busy, error, history, visit }) {
     </main>
   );
 }
+function Digest({ digest, busy, saveDigest, error }) {
+  const [url, setUrl] = useState("");
+  const [message, setMessage] = useState("");
+  async function update(value) {
+    setMessage("");
+    if (await saveDigest(value)) {
+      setUrl("");
+      setMessage(value === null ? "Digest removed" : "Digest saved");
+    }
+  }
+  return (
+    <form
+      className="digest"
+      onSubmit={(e) => {
+        e.preventDefault();
+        update(url.trim());
+      }}
+    >
+      <h3>Morning digest</h3>
+      <p>
+        Send changed verdicts and public issue links to Slack or Discord at
+        07:30 IST. Anyone with the workspace link can manage delivery.
+      </p>
+      {digest ? (
+        <div className="row">
+          <strong>{digest.service} connected</strong>
+          <button
+            type="button"
+            className="outline"
+            disabled={busy}
+            onClick={() => update(null)}
+          >
+            Remove
+          </button>
+        </div>
+      ) : (
+        <>
+          <input
+            type="password"
+            aria-label="Webhook URL"
+            placeholder="Slack or Discord webhook URL"
+            autoComplete="off"
+            maxLength={512}
+            required
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <button className="outline" disabled={busy || !url.trim()}>
+            Save digest
+          </button>
+        </>
+      )}
+      {digest?.failed && (
+        <p role="alert">Last delivery failed. Check your webhook.</p>
+      )}
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : (
+        message && <small role="status">{message}</small>
+      )}
+    </form>
+  );
+}
 function Share({ token }) {
   const [done, set] = useState("");
   const url = getLink(token);
@@ -598,6 +661,12 @@ function App() {
       {modal === "share" && (
         <Modal title="Invite your team" close={close}>
           <Share token={token} />
+          <Digest
+            digest={data.digest}
+            busy={!!busy}
+            error={error}
+            saveDigest={(destination) => run("digest", { destination })}
+          />
         </Modal>
       )}
       {modal === "how" && (
@@ -646,7 +715,9 @@ function App() {
           <p>
             Netlify Database caches public results across workspaces. Display
             names, notes and decisions are visible to anyone with your workspace
-            link. Use an alias and keep sensitive information out of notes.
+            link. Optional webhook URLs are stored server-side and never
+            displayed after saving. Use an alias and keep sensitive information
+            out of notes.
           </p>
           <p>
             Inactive workspaces expire after 30 days during scheduled cleanup.

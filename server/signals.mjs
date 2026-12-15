@@ -1,4 +1,4 @@
-import { hash } from "./github.mjs";
+import { hash, exactQuote } from "./github.mjs";
 export const categories = [
   "report",
   "evidence",
@@ -49,10 +49,7 @@ export function validateResults(batch, rows) {
       if (
         !original ||
         !categories.includes(row.kind) ||
-        typeof row.quote !== "string" ||
-        row.quote.trim().length < 6 ||
-        row.quote.length > 200 ||
-        !original.body.includes(row.quote)
+        !exactQuote(original, row.quote)
       )
         continue;
       map.set(row.key, { kind: row.kind, quote: row.quote, source: "gateway" });
@@ -60,6 +57,15 @@ export function validateResults(batch, rows) {
   return map;
 }
 export async function completion(batch, timeout, prompt) {
+  // Short batch-local identifiers avoid asking the model to transcribe hashes.
+  const aliases = new Map();
+  const input = JSON.stringify(batch, (field, value) => {
+    if (field === "spans") return undefined;
+    if (field !== "key") return value;
+    const alias = "r" + (aliases.size + 1);
+    aliases.set(alias, value);
+    return alias;
+  });
   const endpoint = process.env.OPENAI_BASE_URL.replace(/\/$/, "");
   // Netlify may inject a host or an OpenAI-compatible versioned base.
   const versioned = endpoint.endsWith("/v1") ? endpoint : endpoint + "/v1";
@@ -81,13 +87,15 @@ export async function completion(batch, timeout, prompt) {
           role: "system",
           content: prompt,
         },
-        { role: "user", content: JSON.stringify(batch) },
+        { role: "user", content: input },
       ],
     }),
   });
   if (!res.ok) throw Error("Gateway unavailable");
   const data = await res.json();
-  return JSON.parse(data.choices[0].message.content);
+  return JSON.parse(data.choices[0].message.content, (field, value) =>
+    field === "key" ? aliases.get(value) : value,
+  );
 }
 async function gateway(batch, timeout) {
   const response = await completion(
@@ -115,7 +123,7 @@ export async function analyze(
   for (const t of data.threads) {
     for (const c of t.replies) {
       const cache = known.get(c.key);
-      if (cache) {
+      if (cache && exactQuote(c, cache.quote)) {
         Object.assign(c, {
           source: cache.source,
           kind: cache.kind,
@@ -123,6 +131,7 @@ export async function analyze(
         });
         continue;
       }
+      delete c.quote;
       Object.assign(c, { source: "rules", kind: localSignal(c.body) });
     }
   }
@@ -134,6 +143,7 @@ export async function analyze(
         batch.push({
           key: c.key,
           body: c.body,
+          spans: c.spans,
           title: t.title,
           closure: t.reason,
         });

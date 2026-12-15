@@ -2,7 +2,7 @@
 
 A maintainer closes a GitHub issue. Weeks later, someone posts a reproduction on a duplicate, someone else reports a regression on the original, and neither thread is in the open queue.
 
-AfterClose gives maintainers a shared morning inbox for those replies. It reads public GitHub issues and keeps the team's review history in Netlify Database. You can use it without signing in or granting GitHub write access.
+AfterClose gives maintainers a shared morning inbox for those replies. Netlify AI Gateway compares post-closure reports, prioritizes issues that still look broken and links each decisive verdict to its evidence. It reads public GitHub issues and keeps the team's review history in Netlify Database. You can use it without signing in or granting GitHub write access.
 
 ## Try a real investigation
 
@@ -37,12 +37,31 @@ Tests use local databases and controlled responses, including invalid model outp
 
 Import this repository from GitHub with the repository root as base. The checked-in [Netlify configuration](netlify.toml) runs `npm run build`, publishes `dist` and bundles the functions in `netlify/functions`. A static upload of the build folder alone will have no inbox API.
 
-- [Netlify Database](https://docs.netlify.com/build/data-and-storage/netlify-database/) provides Postgres through `@netlify/database`. Check the deploy log for the [migrations](netlify/database/migrations) and verify the project has a database. AfterClose uses the four `ac_` tables. The first migration belongs to the earlier repository history.
+- [Netlify Database](https://docs.netlify.com/build/data-and-storage/netlify-database/) provides Postgres through `@netlify/database`. Check the deploy log for the [migrations](netlify/database/migrations) and verify the project has a database. AfterClose uses the five `ac_` tables. The first migration belongs to the earlier repository history.
 - [Netlify AI Gateway](https://docs.netlify.com/build/ai-gateway/overview/) supplies `OPENAI_BASE_URL` and `OPENAI_API_KEY` to the function when enabled. Leave personal OpenAI overrides unset to use Netlify's managed credentials. The server sends the issue title, closure reason, comment key and cleaned excerpt to `gpt-4.1-mini`. It accepts only known categories and quotes present in the excerpt. The exact-match check verifies the quotation. A maintainer still has to assess the conclusion.
 - [Inbox function](netlify/functions/inbox.mjs) handles `POST /api/inbox`. Public scans are shared across workspaces for 20 minutes. A database lease prevents parallel scans of the same source. Separate review histories use transactions, revision numbers and fingerprints of the displayed replies to reject stale edits.
-- [Scheduled function](netlify/functions/refresh.mjs) runs daily at 02:00 UTC (07:30 IST). It cleans up expired data and refreshes at most one eligible source older than eight hours with workspace activity in the last three days. Opening a stale workspace also requests a refresh. Visible tabs check the database every 30 seconds.
+- [Scheduled function](netlify/functions/refresh.mjs) runs daily at 02:00 UTC (07:30 IST). It cleans up expired data and refreshes up to three eligible sources older than eight hours with workspace activity in the last three days. Opening a stale workspace also requests a refresh. Visible tabs check the database every 30 seconds and pause after two idle minutes.
 
 After deployment, open **Scan details** using the clock beside **Follow-ups**. Check the scan time, coverage and Gateway status. To verify live AI, find a reply labeled **AI Gateway · matched excerpt** and compare it with the original. Verify a shared review in a second browser and inspect the scheduled function logs.
+
+## Morning digest and possible duplicates
+
+Open **Share** to save or remove a Slack incoming webhook or Discord channel webhook. Anyone with the workspace link can configure delivery. The server stores the URL in Netlify Database as a secret-bearing text value. Restrict database access. The inbox API returns the service name and failure flag only. Rotation requires replacing the webhook. The app does not send a test message.
+
+The daily job has 24 seconds for cleanup, scans and delivery. It checks up to 30 eligible subscriptions active in the past three days. Only changed Gateway verdicts since the saved baseline are sent, with public issue links. New issues, unavailable assessments, review notes and commenter text are excluded. Redirects are refused. Slack uses plain text and Discord disables mentions. Failed deliveries can retry on a later run and may repeat a partially delivered batch.
+
+The verdict call can also flag up to two pairs of possible duplicates per batch. Each suggestion needs exact quotes on both sides. These suggestions never combine issues or change a review.
+
+## Measure the fallback classifier
+
+Export 100 unique, cleaned post-closure excerpts to a new file. Use the optional `--gh` switch with an authenticated GitHub CLI for read-only public API requests at higher quotas. Add repositories if the live sample is too small.
+
+```sh
+node scripts/export-comments.mjs labels.json --gh openai/codex vercel/next.js microsoft/TypeScript react/react nodejs/node rust-lang/rust python/cpython
+node scripts/score.mjs labels.json
+```
+
+Before scoring, fill each empty `label` by hand. Use `report` for persistence or recurrence, `confirmed` for explicit success, `evidence` for reproduction details or workarounds, `request` for questions or requests, and `other` for the rest. Keep the excerpts unchanged. The second command compares your labels with `localSignal`, prints the correct count and lists every miss. It does not evaluate AI verdicts. The sample reflects the selected repositories and scan limits.
 
 ## Limits and privacy
 
@@ -52,7 +71,7 @@ After deployment, open **Scan details** using the clock beside **Follow-ups**. C
 | `AFTERCLOSE_SCANS_PER_HOUR` | 3 without a token, 24 with one | Site-wide hourly budget for uncached scan attempts, including scheduled scans. |
 | `AFTERCLOSE_AI_BATCHES` | 50 | Site-wide daily batch budget. Use 0 for rules only. |
 
-Each scan can use two independently budgeted Gateway calls. One labels up to 14 replies. The other assesses up to eight changed investigations using up to eight recent replies each, with closure dates and reasons. A decisive verdict requires a matching quote from after the cited issue closed. Missing or invalid assessments appear as **Unclear** with counts. Netlify Database caches validated verdicts by reply fingerprint and retains the last outcome on a change. Matched excerpts are reused while their keys stay unchanged. These limits bound requests. Actual Netlify usage also depends on tokens, function execution, database use, traffic and deployment activity.
+Each scan can use two independently budgeted Gateway calls. One labels up to 14 replies. The other assesses up to eight changed investigations using up to eight recent replies each, with closure dates and reasons. **Still broken** is reserved for issues marked completed. Other closure reasons use **Still being reported**. **Holding** indicates reported success. **Unclear** covers insufficient or conflicting evidence. A decisive verdict requires a matching quote from after the cited issue closed. Missing or invalid assessments appear as **Unclear** with counts. Netlify Database caches validated verdicts by reply fingerprint and retains the last outcome on a change. Matched excerpts are reused while their keys stay unchanged. These limits bound requests. Actual Netlify usage also depends on tokens, function execution, database use, traffic and deployment activity.
 
 A repository scan searches up to 100 recently updated closed issues and reads up to 12 new or changed comment pages, plus a limited number of explicit parent links. It reuses unchanged threads. Each thread keeps up to 24 recent nonempty human replies posted after the latest closure. Long threads are sampled. Old activity, unrecognized duplicate wording and comments outside the scan can be missed. A scan also checks up to 30 recent releases. Version links require a matching published stable tag after closure and before or at the reply, at least as high as the first comparable stable release after closure. A link establishes timing only. It cannot establish whether a release shipped a fix or whether a mentioned version is affected. Search results and labels can change. Open the source before reopening an issue.
 

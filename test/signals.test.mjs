@@ -261,3 +261,15 @@ test("keep generics and comparisons when stripping HTML", () => {
     "Title text",
   );
 });
+
+test("quotes cannot bridge redactions or normalized line breaks", () => {
+  const [r] = thread("app/www", a, [
+    comment(3, "Still broken\nwith new build https://example.org/ details"),
+  ]).replies;
+  const check = (quote) =>
+    validateResults([r], [{ key: r.key, kind: "report", quote }]).size;
+  assert.equal(check("Still broken with"), 0);
+  assert.equal(check("[link] details"), 0);
+  assert.equal(check("with new build"), 1);
+  assert.equal(check("Still broken"), 1);
+});

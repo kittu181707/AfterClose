@@ -104,6 +104,33 @@ function reference(repo, i, comments) {
       return { parent: +m[2], reference: c.id };
   }
 }
+// A cleaned excerpt can join words across markup, line breaks or redactions.
+// Keep only offsets of literal spans. Never store the original unredacted body.
+function literalSpans(raw, body) {
+  if (!body || raw.includes(body)) return null;
+  const spans = [];
+  let start = 0;
+  for (const word of body.matchAll(/\S+/g)) {
+    const end = word.index + word[0].length;
+    if (raw.includes(body.slice(start, end))) continue;
+    if (word.index > start) spans.push([start, word.index - 1]);
+    start = raw.includes(word[0]) ? word.index : end + 1;
+  }
+  if (start < body.length) spans.push([start, body.length]);
+  return spans;
+}
+export function exactQuote(reply, quote) {
+  return (
+    typeof quote === "string" &&
+    quote.trim().length >= 6 &&
+    quote.length <= 200 &&
+    (reply.spans
+      ? reply.spans.some(([start, end]) =>
+          reply.body.slice(start, end).includes(quote),
+        )
+      : reply.body.includes(quote))
+  );
+}
 export function thread(repo, i, comments) {
   const replies = comments
     .filter(
@@ -122,6 +149,7 @@ export function thread(repo, i, comments) {
         at: c.created_at,
         body,
         versions,
+        spans: literalSpans(c.body, body),
         key: hash([c.id, c.updated_at, body].join("|")).slice(0, 20),
       };
     })
@@ -192,7 +220,9 @@ export async function scan(
     const original = old.find((x) => x.id === i.id);
     if (
       !original?.stale &&
-      original?.replies.every((c) => Array.isArray(c.versions)) &&
+      original?.replies.every(
+        (c) => Array.isArray(c.versions) && c.spans !== undefined,
+      ) &&
       original?.updated === i.updated &&
       original.closed === i.closed &&
       original.count === i.count

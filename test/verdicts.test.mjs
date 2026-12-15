@@ -112,3 +112,32 @@ test("non-completed closures avoid failed fix claims and rank first in both list
     assert.equal(briefItems({ items: items.reverse() }, 0)[0].item.id, 1);
   }
 });
+
+import { suggestions } from "../server/verdicts.mjs";
+test("possible duplicates need two distinct investigations and two exact quotes, never merge", async () => {
+  const data = { threads: [thread(), thread(2, "b")] };
+  const left = { id: 1, key: "a", quote: "Still broken" },
+    right = { id: 2, key: "b", quote: "Still broken" };
+  await assess(data, {}, ok, Infinity, async (batch) => {
+    assert.deepEqual(
+      suggestions(batch, [
+        { left, right: left },
+        { left, right: { ...right, key: "a" } },
+        { left, right: { ...right, quote: "made up" } },
+      ]),
+      [],
+    );
+    return {
+      items: [result(), result(2, "b")],
+      pairs: [
+        { left, right },
+        { left: right, right: left },
+      ],
+    };
+  });
+  assert.deepEqual(data.pairs, [[left, right]]);
+  assert.equal(groupThreads(data).length, 2);
+  const next = { threads: [thread(), thread(2, "edited")] };
+  await assess(next, data, ok, Infinity, null);
+  assert.deepEqual(next.pairs, []);
+});

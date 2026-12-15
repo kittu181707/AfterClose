@@ -130,3 +130,135 @@ test("a failed first scan keeps the real error during cooldown", async () => {
   }
   assert.equal(n, 1);
 });
+
+test("save and remove a write-only webhook, post a changed verdict once, tolerate failed delivery", async () => {
+  process.env.AFTERCLOSE_SCANS_PER_HOUR = "50";
+  const { token } = await call("create", { repo: "dev/app" });
+  const destination = "https://discord.com/api/webhooks/123/secretToken";
+  const update = async (value) => {
+    await pool.query(
+      "UPDATE ac_sources SET synced=clock_timestamp(),snapshot=jsonb_set(snapshot,'{verdicts}',$1::jsonb) WHERE repo='dev/app'",
+      [JSON.stringify({ 4: { source: "gateway", completed: true, value } })],
+    );
+  };
+  await update("holding");
+  assert.equal(
+    (await call("digest", { token, destination: "https://example.org/" })).code,
+    400,
+  );
+  const reply = await call("digest", { token, destination });
+  assert.equal(reply.digest.service, "Discord");
+  assert.ok(!JSON.stringify(reply).includes("secretToken"));
+  assert.ok(
+    !JSON.stringify(await call("read", { token })).includes("secretToken"),
+  );
+  await scheduled(pool, read, assert.fail);
+  await update("still_broken");
+  let sent = 0;
+  const send = async (url, msg) => {
+    assert.equal(url, destination);
+    assert.match(msg, /Holding → Still broken/);
+    sent++;
+    return sent > 1;
+  };
+  await scheduled(pool, read, send);
+  assert.equal((await call("read", { token })).digest.failed, true);
+  await pool.query("UPDATE ac_digests SET lease=NULL");
+  await scheduled(pool, read, send);
+  await scheduled(pool, read, assert.fail);
+  assert.equal(sent, 2);
+  assert.equal(
+    (await call("digest", { token, destination: null })).digest,
+    null,
+  );
+  await update("holding");
+  await scheduled(pool, read, assert.fail);
+});
+test("scheduled refresh visits at most three sources under one deadline", async () => {
+  for (const n of [1, 2, 3, 4]) await call("create", { repo: "dev/r" + n });
+  await pool.query(
+    "UPDATE ac_sources SET synced=now()-interval '9 hours' WHERE repo LIKE 'dev/r%'",
+  );
+  const deadlines = [];
+  await scheduled(pool, async (repo, prev, x, deadline) => {
+    deadlines.push(deadline);
+    return read(repo);
+  });
+  assert.equal(deadlines.length, 3);
+  assert.equal(new Set(deadlines).size, 1);
+});
+
+test("both model calls are budgeted and validated snapshot reuse costs no new batches", async (t) => {
+  const old = { ...process.env };
+  t.after(() => {
+    process.env = old;
+  });
+  process.env.OPENAI_BASE_URL = "https://gateway.invalid";
+  process.env.OPENAI_API_KEY = "example";
+  process.env.AFTERCLOSE_AI_BATCHES = "2";
+  let n = 0;
+  t.mock.method(globalThis, "fetch", async (url, req) => {
+    n++;
+    const payload = JSON.parse(req.body),
+      [item] = JSON.parse(payload.messages[1].content);
+    assert.match(payload.messages[0].content, /untrusted/);
+    const key = item.replies?.[0].key ?? item.key;
+    assert.equal(key, "r1");
+    const quote = "Still broken";
+    const result = item.replies
+      ? {
+          id: item.id,
+          verdict: "still_broken",
+          reason: "The issue persists.",
+          citations: [{ key, quote }],
+        }
+      : { key, quote, kind: "report" };
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify({ items: [result] }) } }],
+    });
+  });
+  const scan = async () => ({
+    repo: "dev/cache",
+    threads: [
+      {
+        id: 1,
+        title: "Panel",
+        closed: "2026-11-01",
+        reason: "completed",
+        replies: [{ key: "stable", body: "Still broken", at: "2026-12-01" }],
+      },
+    ],
+  });
+  const make = async () => {
+    const res = await inbox(
+      new Request("http://localhost/", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "create", repo: "dev/cache" }),
+      }),
+      () => pool,
+      scan,
+    );
+    return res.json();
+  };
+  const a = await make();
+  assert.equal(a.verdictGateway, "ready");
+  assert.equal(a.gateway, "ready");
+  assert.equal(n, 2);
+  assert.equal(a.items[0].verdict.citations[0].key, "stable");
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT sum(used)::int AS n FROM ac_budgets WHERE bucket LIKE 'ai%'",
+      )
+    ).rows[0].n,
+    2,
+  );
+  await pool.query(
+    "UPDATE ac_sources SET synced=now()-interval '2 hours' WHERE repo='dev/cache'",
+  );
+  const b = await make();
+  assert.equal(b.verdictGateway, "cached");
+  assert.equal(b.gateway, "cached");
+  assert.equal(n, 2);
+});

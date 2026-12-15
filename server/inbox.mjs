@@ -1,3 +1,4 @@
+import { configure, deliver } from "./digest.mjs";
 import { assess } from "./verdicts.mjs";
 import { randomBytes } from "node:crypto";
 import { Fault, hash, parseRepo, scan } from "./github.mjs";
@@ -91,7 +92,7 @@ export async function sync(
     if (!src.snapshot || problem.status === 404) throw problem;
   }
 }
-export async function scheduled(pool, reader = scan) {
+export async function scheduled(pool, reader = scan, send) {
   const deadline = Date.now() + 24000;
   await pool.query(
     "DELETE FROM ac_budgets WHERE created<now()-interval '2 days'",
@@ -102,23 +103,27 @@ export async function scheduled(pool, reader = scan) {
   await pool.query(
     "DELETE FROM ac_sources WHERE touched<now()-interval '1 day' AND NOT EXISTS(SELECT 1 FROM ac_rooms WHERE repo=ac_sources.repo)",
   );
-  const {
-    rows: [next],
-  } = await pool.query(
-    "SELECT repo FROM ac_sources s WHERE synced<now()-interval '8 hours' AND (lease IS NULL OR lease<now()) AND EXISTS(SELECT 1 FROM ac_rooms WHERE repo=s.repo AND active>now()-interval '3 days') ORDER BY touched ASC LIMIT 1",
+  const { rows: sources } = await pool.query(
+    "SELECT repo FROM ac_sources s WHERE synced<now()-interval '8 hours' AND (lease IS NULL OR lease<now()) AND EXISTS(SELECT 1 FROM ac_rooms WHERE repo=s.repo AND active>now()-interval '3 days') ORDER BY touched ASC LIMIT 3",
   );
-  if (next) {
+  for (const next of sources) {
+    if (deadline - Date.now() < 4500) break;
     await pool.query("UPDATE ac_sources SET touched=now() WHERE repo=$1", [
       next.repo,
     ]);
-    await sync(pool, next.repo, reader, deadline);
+    try {
+      await sync(pool, next.repo, reader, deadline - 1500);
+    } catch (e) {
+      if (!(e instanceof Fault)) throw e;
+    }
   }
+  await deliver(pool, deadline, send);
 }
 async function fetchRoom(pool, id) {
   const {
     rows: [data],
   } = await pool.query(
-    "SELECT s.* FROM ac_rooms r JOIN ac_sources s ON r.repo=s.repo WHERE r.id=$1",
+    "SELECT s.*, CASE WHEN d.room IS NULL THEN NULL ELSE jsonb_build_object('service', CASE WHEN d.destination LIKE 'https://hooks.slack.com/%' THEN 'Slack' ELSE 'Discord' END, 'failed',d.failed) END digest FROM ac_rooms r JOIN ac_sources s ON r.repo=s.repo LEFT JOIN ac_digests d ON d.room=r.id WHERE r.id=$1",
     [id],
   );
   if (!data)
@@ -129,7 +134,7 @@ async function fetchRoom(pool, id) {
   return data;
 }
 async function view(pool, id) {
-  const { snapshot, synced, error } = await fetchRoom(pool, id);
+  const { snapshot, synced, error, digest } = await fetchRoom(pool, id);
   if (!snapshot)
     throw new Fault(404, error || "The source is no longer public.");
   const { rows } = await pool.query(
@@ -153,6 +158,7 @@ async function view(pool, id) {
     ...info,
     items,
     error,
+    digest,
     inspected: threads.length,
     nextScan: new Date(+new Date(synced) + ttl).toISOString(),
   };
@@ -183,6 +189,8 @@ async function operate(pool, body, reader) {
     [id],
   );
   if (action === "refresh") await sync(pool, room.repo, reader);
+  else if (action === "digest")
+    await configure(pool, id, body.destination, room.snapshot);
   else if (action === "decide") {
     const actor = safe(body.actor, 40),
       note = safe(body.note, 500);
