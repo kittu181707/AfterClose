@@ -106,3 +106,27 @@ test("scheduled refresh checks active rooms with a short deadline and retires in
   await scheduled(pool, read);
   assert.equal((await pool.query("SELECT * FROM ac_rooms")).rowCount, 0);
 });
+
+import { Fault } from "../server/github.mjs";
+test("a failed first scan keeps the real error during cooldown", async () => {
+  const req = () =>
+    new Request("http://localhost/", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "create", repo: "new/example" }),
+    });
+  let n = 0;
+  for (let i = 0; i < 2; i++) {
+    const res = await inbox(
+      req(),
+      () => pool,
+      async () => {
+        n++;
+        throw new Fault(429, "GitHub request limit reached.");
+      },
+    );
+    assert.equal(res.status, 429);
+    assert.equal((await res.json()).message, "GitHub request limit reached.");
+  }
+  assert.equal(n, 1);
+});

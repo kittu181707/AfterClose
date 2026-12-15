@@ -1,3 +1,4 @@
+import { forgetExpired } from "./brief";
 import Modal from "./Modal";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -344,6 +345,13 @@ function App() {
       return true;
     } catch (e) {
       if (id !== version.current) return false;
+      if (token && e.status === 404 && action !== "create") {
+        remember(forgetExpired(history, token));
+        window.history.replaceState(null, "", location.pathname);
+        visit();
+        fail(e.message + " Start a new scan below.");
+        return false;
+      }
       if (!quiet)
         fail(
           e.name === "TimeoutError"

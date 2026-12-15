@@ -19,15 +19,21 @@ export async function sync(
   const {
     rows: [src],
   } = await pool.query(
-    "INSERT INTO ac_sources (repo,lease) VALUES ($1,now()+interval '100 seconds') ON CONFLICT(repo) DO UPDATE SET lease=excluded.lease WHERE (ac_sources.lease IS NULL OR ac_sources.lease<now()) AND (ac_sources.synced IS NULL OR ac_sources.synced<now()-interval '20 minutes') RETURNING *",
+    "INSERT INTO ac_sources (repo,lease) VALUES ($1,now()+interval '100 seconds') ON CONFLICT(repo) DO UPDATE SET lease=excluded.lease,error=NULL WHERE (ac_sources.lease IS NULL OR ac_sources.lease<now()) AND (ac_sources.synced IS NULL OR ac_sources.synced<now()-interval '20 minutes') RETURNING *",
     [repo],
   );
   if (!src) {
     const {
       rows: [cached],
-    } = await pool.query("SELECT snapshot FROM ac_sources WHERE repo=$1", [
-      repo,
-    ]);
+    } = await pool.query(
+      "SELECT snapshot,error FROM ac_sources WHERE repo=$1",
+      [repo],
+    );
+    if (!cached?.snapshot && cached?.error)
+      throw new Fault(
+        /limit|budget/i.test(cached.error) ? 429 : 503,
+        cached.error,
+      );
     if (!cached?.snapshot)
       throw new Fault(409, "A scan is running. Try again in a minute.");
     return;

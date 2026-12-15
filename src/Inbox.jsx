@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import Modal from "./Modal";
-import { briefItems } from "./brief";
+import { briefItems, firstPeriod, sampleCounts } from "./brief";
 import { copy } from "./clipboard";
 const types = {
   report: "Still happening",
@@ -185,7 +185,7 @@ function Evidence({ item }) {
   const rows = item.replies.filter(
     (c) => filter === "all" || c.kind === filter,
   );
-  const count = item.threads.reduce((n, t) => n + t.replyCount, 0);
+  const { count, authors, partial } = sampleCounts(item);
 
   function pick(c) {
     show("all");
@@ -220,12 +220,7 @@ function Evidence({ item }) {
           </span>
           <span>
             <Users />
-            <strong>
-              {new Set(item.replies.map((c) => c.author)).size}
-            </strong>{" "}
-            {new Set(item.replies.map((c) => c.author)).size === 1
-              ? "author"
-              : "authors"}
+            <strong>{authors}</strong> {authors === 1 ? "author" : "authors"}
           </span>
           <span>
             <GitMerge />
@@ -294,8 +289,10 @@ function Evidence({ item }) {
           ))}
         </select>
       </div>
-      {count > item.replies.length && (
-        <p className="muted">Up to 24 recent replies are shown per thread.</p>
+      {partial && (
+        <p className="muted">
+          Counts cover the replies shown here, up to 24 per thread.
+        </p>
       )}
       {rows.map((c) => {
         const ix = c.quote ? c.body.indexOf(c.quote) : -1;
@@ -516,7 +513,7 @@ function Investigation({ item, decide, name, busy, back }) {
   );
 }
 function Morning({ data, previous, close, jump }) {
-  const [period, change] = useState("day"),
+  const [period, change] = useState(() => firstPeriod(data, previous)),
     [copied, set] = useState("");
   const ranges = {
     day: "Last 24 hours",

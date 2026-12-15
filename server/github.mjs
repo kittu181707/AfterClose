@@ -29,7 +29,10 @@ export function parseRepo(value) {
 export const hash = (s) => createHash("sha256").update(s).digest("hex");
 export const clean = (s) =>
   String(s || "")
-    .replace(/<!--[\s\S]*?-->|<[^>\n]+>|!\[[^\]]*\]\([^)]+\)|^>.*$/gm, " ")
+    .replace(
+      /<!--[\s\S]*?-->|(?:<\/|(?<![\w$])<)(?:a|abbr|b|blockquote|br|code|del|details|div|em|h[1-6]|hr|i|img|ins|kbd|li|ol|p|pre|s|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul)(?:\s+[^<>]*)?\s*\/?>|!\[[^\]]*\]\([^)]+\)|^>.*$/gim,
+      " ",
+    )
     .replace(/https?:\/\/\S+/g, "[link]")
     .replace(/\S+@\S+\.\S+/g, "[email]")
     .replace(/\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{10,}/g, "[redacted]")

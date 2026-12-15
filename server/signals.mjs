@@ -7,12 +7,24 @@ export const categories = [
   "other",
 ];
 export function localSignal(text) {
+  const normalized = text
+    .replaceAll("’", "'")
+    .replace(/\b(?:is |was )?not (?:a )?regression\b/gi, "");
+  let success = false;
+  const remaining = normalized.replace(
+    /\b(?:no longer (?:see|have|experience|reproduce|encounter)(?: the)?(?: same)?(?: issue| problem| bug| error)?|(?:doesn't|does not) happen(?: to me)? (?:anymore|any more|now)|(?:can't|cannot|can not) (?:reproduce|repro)(?: this| it)? (?:anymore|any more|now)|works (?:great |fine |perfectly )?now)\b/gi,
+    () => {
+      success = true;
+      return " ";
+    },
+  );
   if (
     /(?:still (?:an? (?:issue|problem)|happen|broken|see|experienc|fail|not|persist)|please re-?open|not (?:yet )?fixed|same (?:bug|issue|problem|error)|didn.t fix|doesn.t work|regression|happens to me|broken again)/i.test(
-      text,
+      remaining,
     )
   )
     return "report";
+  if (success) return "confirmed";
   if (
     /(?:confirm.{0,18}(?:fix|works|resolved)|works (?:now|again)|resolved (?:on|in|for)|fixed (?:on|in|for)|restores? (?:tested |the )?functionality)/i.test(
       text,

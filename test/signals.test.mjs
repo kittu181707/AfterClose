@@ -232,3 +232,32 @@ test("handles a one-comment overflow on a long thread and respects deadlines", a
     /timed out/,
   );
 });
+
+import { clean } from "../server/github.mjs";
+test("negated reports and mixed outcomes", () => {
+  for (const s of [
+    "I no longer see the same problem",
+    "This doesn't happen to me anymore",
+    "I can't reproduce this anymore",
+    "Thanks, works great now!",
+  ])
+    assert.equal(localSignal(s), "confirmed", s);
+  for (const s of [
+    "Still broken in 2.3",
+    "Same issue here",
+    "Fixed for some, still broken for me",
+    "Works now on Linux, still broken on Mac",
+  ])
+    assert.equal(localSignal(s), "report", s);
+  assert.equal(localSignal("This is not a regression."), "other");
+});
+test("keep generics and comparisons when stripping HTML", () => {
+  assert.equal(
+    clean("<p>Array<string> Map<A> if x < y && y > 1</p><!--ignore-->"),
+    "Array<string> Map<A> if x < y && y > 1",
+  );
+  assert.equal(
+    clean("<details open><summary>Title</summary><br/>text</details>"),
+    "Title text",
+  );
+});

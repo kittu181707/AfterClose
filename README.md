@@ -31,7 +31,7 @@ npm run build
 npm run preview
 ```
 
-Tests use local databases and controlled responses, including invalid model output, concurrent decisions, resurfacing, expiry, scan budgets and the Netlify function handlers. Preview serves the production UI with a local API. The hourly schedule runs on Netlify.
+Tests use local databases and controlled responses, including invalid model output, concurrent decisions, resurfacing, expiry, scan budgets and the Netlify function handlers. Preview serves the production UI with a local API. The daily schedule runs on Netlify.
 
 ## Deploy on Netlify
 
@@ -40,7 +40,7 @@ Import this repository from GitHub with the repository root as base. The checked
 - [Netlify Database](https://docs.netlify.com/build/data-and-storage/netlify-database/) provides Postgres through `@netlify/database`. Check the deploy log for the [migrations](netlify/database/migrations) and verify the project has a database. AfterClose uses the four `ac_` tables. The first migration belongs to the earlier repository history.
 - [Netlify AI Gateway](https://docs.netlify.com/build/ai-gateway/overview/) supplies `OPENAI_BASE_URL` and `OPENAI_API_KEY` to the function when enabled. Leave personal OpenAI overrides unset to use Netlify's managed credentials. The server sends the issue title, closure reason, comment key and cleaned excerpt to `gpt-4.1-mini`. It accepts only known categories and quotes present in the excerpt. The exact-match check verifies the quotation. A maintainer still has to assess the conclusion.
 - [Inbox function](netlify/functions/inbox.mjs) handles `POST /api/inbox`. Public scans are shared across workspaces for 20 minutes. A database lease prevents parallel scans of the same source. Separate review histories use transactions, revision numbers and fingerprints of the displayed replies to reject stale edits.
-- [Scheduled function](netlify/functions/refresh.mjs) runs at minute 17 each hour. It cleans up expired data and refreshes at most one eligible source older than eight hours with workspace activity in the last three days. Opening a stale workspace also requests a refresh. Visible tabs check the database every 30 seconds.
+- [Scheduled function](netlify/functions/refresh.mjs) runs daily at 02:00 UTC (07:30 IST). It cleans up expired data and refreshes at most one eligible source older than eight hours with workspace activity in the last three days. Opening a stale workspace also requests a refresh. Visible tabs check the database every 30 seconds.
 
 After deployment, open **Scan details** using the clock beside **Follow-ups**. Check the scan time, coverage and Gateway status. To verify live AI, find a reply labeled **AI Gateway · matched excerpt** and compare it with the original. Verify a shared review in a second browser and inspect the scheduled function logs.
 
