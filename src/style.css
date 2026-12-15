@@ -1157,3 +1157,41 @@ mark {
   border-radius: 50%;
   background: #ff5820;
 }
+.briefList {
+  max-height: 43dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.briefHead strong {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.briefHead select {
+  max-width: 58%;
+  font-size: 14px;
+}
+.briefList section {
+  padding: 15px 6px 15px 0;
+  border-top: 1px solid var(--line);
+}
+.briefList section a {
+  font-size: 13px;
+  color: var(--muted);
+}
+.briefList section button {
+  margin: 7px 0;
+  text-align: left;
+  letter-spacing: -0.025em;
+  justify-content: space-between;
+  width: 100%;
+  font-weight: 600;
+}
+.briefList section p {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.briefList section svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}

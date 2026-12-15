@@ -1,3 +1,4 @@
+import Modal from "./Modal";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig, motion } from "motion/react";
@@ -193,32 +194,6 @@ function Landing({ open, load, busy, error, history, visit }) {
     </main>
   );
 }
-function Modal({ title, close, children }) {
-  const ref = useRef();
-  useEffect(() => {
-    const el = ref.current;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  return (
-    <dialog
-      aria-label={title}
-      ref={ref}
-      onCancel={close}
-      onClick={(e) => e.target === ref.current && close()}
-    >
-      <div className="modal">
-        <div className="row">
-          <h2>{title}</h2>
-          <button className="icon" onClick={close} aria-label="Close">
-            <X />
-          </button>
-        </div>
-        {children}
-      </div>
-    </dialog>
-  );
-}
 function Share({ token }) {
   const [done, set] = useState("");
   const url = getLink(token);
@@ -262,6 +237,7 @@ function App() {
     const t = setTimeout(() => tell(""), 3000);
     return () => clearTimeout(t);
   }, [toast]);
+  const previous = useRef(null);
   const version = useRef(0),
     timer = useRef(),
     skip = useRef(null),
@@ -304,15 +280,32 @@ function App() {
       }
       if (action === "create" || (action === "read" && !quiet)) {
         const key = result.token || token;
+        previous.current = history.find((x) => x.token === key)?.lastScan;
         remember(
           [
             {
               name: result.repo + (result.focus ? " #" + result.focus : ""),
               token: key,
+              lastScan: result.scannedAt,
             },
             ...history.filter((x) => x.token !== key),
           ].slice(0, 16),
         );
+      }
+      if (action === "refresh" || quiet) {
+        store((rooms) => {
+          if (
+            !rooms.some(
+              (r) => r.token === token && r.lastScan !== result.scannedAt,
+            )
+          )
+            return rooms;
+          const saved = rooms.map((r) =>
+            r.token === token ? { ...r, lastScan: result.scannedAt } : r,
+          );
+          save("workspaces", saved);
+          return saved;
+        });
       }
       set(result);
       if (!quiet) fail(result.error || "");
@@ -487,6 +480,7 @@ function App() {
             </div>
           )}
           <Inbox
+            previous={previous.current}
             key={token}
             data={data}
             busy={!!busy}

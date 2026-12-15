@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   ArrowLeft,
   Clock3,
+  Sunrise,
   Search,
   SlidersHorizontal,
   UserRound,
@@ -20,6 +21,8 @@ import {
   Undo2,
 } from "lucide-react";
 import { motion } from "motion/react";
+import Modal from "./Modal";
+import { briefItems } from "./brief";
 import { copy } from "./clipboard";
 const types = {
   report: "Still happening",
@@ -467,7 +470,127 @@ function Investigation({ item, decide, name, busy, back }) {
     </section>
   );
 }
-export default function Inbox({ data, name, busy, decide, open }) {
+function Morning({ data, previous, close, jump }) {
+  const [period, change] = useState("day"),
+    [copied, set] = useState("");
+  const ranges = {
+    day: "Last 24 hours",
+    ...(previous ? { previous: "Since last visit" } : {}),
+    week: "Last 7 days",
+    all: "All open follow-ups",
+  };
+  const since = {
+    day: Date.now() - 86400000,
+    week: Date.now() - 7 * 86400000,
+    previous: Date.parse(previous),
+    all: 0,
+  }[period];
+  const rows = briefItems(data, since);
+  const count = rows.reduce((sum, x) => sum + x.count, 0);
+  const intro =
+    data.repo + " · " + ranges[period] + " · Scanned " + time(data.scannedAt);
+  const excerpt = (c) =>
+    c.quote || (c.body.length > 155 ? c.body.slice(0, 152) + "…" : c.body);
+  const text = [
+    intro,
+    ...rows.map(
+      ({ item, lead }) =>
+        "#" +
+        item.id +
+        " " +
+        item.title +
+        "\n" +
+        types[lead.kind] +
+        " · " +
+        day(lead.at) +
+        " · “" +
+        excerpt(lead) +
+        "”\n" +
+        href(item.repo, lead),
+    ),
+  ].join("\n\n");
+  return (
+    <Modal title="Morning brief" close={close}>
+      <div className="row briefHead">
+        <strong>{data.repo}</strong>
+        <select
+          aria-label="Brief period"
+          value={period}
+          onChange={(e) => {
+            change(e.target.value);
+            set("");
+          }}
+        >
+          {Object.entries(ranges).map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p>
+        {count} {count === 1 ? "reply" : "replies"} across {rows.length} open{" "}
+        {rows.length === 1 ? "investigation" : "investigations"}. Scanned{" "}
+        {time(data.scannedAt)}.
+        {period === "previous" &&
+          " Showing replies posted after the scan you last saw on this browser."}
+        {(data.failed > 0 || data.incomplete || data.error) &&
+          " Some data is missing or cached."}
+      </p>
+      {rows.length ? (
+        <>
+          <div className="briefList">
+            {rows.map(({ item, lead }) => (
+              <section key={item.id}>
+                <div className="row">
+                  <Tag value={lead.kind} />
+                  <a href={href(item.repo, lead)} {...external}>
+                    #{lead.issue} · {ago(lead.at)} <ArrowUpRight />
+                  </a>
+                </div>
+                <button onClick={() => jump(item.id)}>
+                  {item.title} <ArrowUpRight />
+                </button>
+                <p>{excerpt(lead)}</p>
+              </section>
+            ))}
+          </div>
+          <button
+            className="black"
+            onClick={async () =>
+              set((await copy(text)) ? "Copied" : "Select and copy below")
+            }
+          >
+            <Copy />
+            {copied || "Copy brief with sources"}
+          </button>
+          {copied === "Select and copy below" && (
+            <textarea
+              readOnly
+              rows={4}
+              value={text}
+              onFocus={(e) => e.target.select()}
+            />
+          )}
+        </>
+      ) : (
+        <>
+          {period !== "all" ? (
+            <button className="outline" onClick={() => change("all")}>
+              Show all open follow-ups
+            </button>
+          ) : (
+            <button className="outline" onClick={close}>
+              Return to workspace
+            </button>
+          )}
+        </>
+      )}
+    </Modal>
+  );
+}
+export default function Inbox({ data, name, busy, decide, open, previous }) {
+  const [brief, showBrief] = useState(false);
   const [state, choose] = useState("open"),
     [kind, filter] = useState(""),
     [query, search] = useState(""),
@@ -550,7 +673,8 @@ export default function Inbox({ data, name, busy, decide, open }) {
               </p>
               <p>
                 AI Gateway · {data.gateway}. Labels without verified AI excerpts
-                use rules. Shared inboxes sync every 30 seconds.
+                use rules. Shared inboxes sync every 30 seconds. Use J and K to
+                move between issues, or / to search.
               </p>
               <button onClick={() => open("privacy")}>
                 Data & privacy <ArrowUpRight />
@@ -673,13 +797,35 @@ export default function Inbox({ data, name, busy, decide, open }) {
           )}
         </div>
         <div className="queueFoot">
-          <span>J / K &nbsp; Navigate</span>
+          <button onClick={() => showBrief(true)}>
+            <Sunrise />
+            Morning brief
+          </button>
           <button onClick={() => open("rooms")}>
             <Plus />
             New scan
           </button>
         </div>
       </aside>
+      {brief && (
+        <Morning
+          data={data}
+          previous={previous}
+          close={() => showBrief(false)}
+          jump={(id) => {
+            choose("open");
+            filter("");
+            search("");
+            move(id);
+            showBrief(false);
+            requestAnimationFrame(() =>
+              document
+                .getElementById("t" + id)
+                ?.scrollIntoView({ block: "nearest" }),
+            );
+          }}
+        />
+      )}
       {item ? (
         <Investigation
           {...{ item, busy, name }}
