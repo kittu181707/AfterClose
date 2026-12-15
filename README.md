@@ -1,5 +1,9 @@
 # AfterClose
 
+[![Watch the AfterClose demo showing a real GitHub issue scan and team review](docs/demo.jpg)](https://github.com/user-attachments/assets/1a90f430-d44f-4ce4-985a-dc507b0b1369)
+
+**[▶ Watch the demo · 1:49](https://github.com/user-attachments/assets/1a90f430-d44f-4ce4-985a-dc507b0b1369)**
+
 **Issue closed. Problem solved?** AfterClose is a shared morning inbox for bug reports on closed GitHub issues.
 
 [Open AfterClose](https://afterclose-app.netlify.app/) · [How to use it](#how-to-use-it) · [Architecture](#architecture) · [Run locally](#run-locally)
