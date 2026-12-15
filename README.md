@@ -50,9 +50,9 @@ After deployment, open **Scan details** using the clock beside **Follow-ups**. C
 | --- | --- | --- |
 | `AFTERCLOSE_GITHUB_TOKEN` | Unset | Optional read-only token for public GitHub data. Keep it server-side and grant no private access. |
 | `AFTERCLOSE_SCANS_PER_HOUR` | 3 without a token, 24 with one | Site-wide hourly budget for uncached scan attempts, including scheduled scans. |
-| `AFTERCLOSE_AI_BATCHES` | 24 | Site-wide daily batch budget. Use 0 for rules only. |
+| `AFTERCLOSE_AI_BATCHES` | 50 | Site-wide daily batch budget. Use 0 for rules only. |
 
-Each scan requests at most one AI batch of up to 14 excerpts. Matched excerpts are reused while their keys stay unchanged. These limits bound requests. Actual Netlify usage also depends on tokens, function execution, database use, traffic and deployment activity.
+Each scan can use two independently budgeted Gateway calls. One labels up to 14 replies. The other assesses up to eight changed investigations using up to eight recent replies each, with closure dates and reasons. A decisive verdict requires a matching quote from after the cited issue closed. Missing or invalid assessments appear as **Unclear** with counts. Netlify Database caches validated verdicts by reply fingerprint and retains the last outcome on a change. Matched excerpts are reused while their keys stay unchanged. These limits bound requests. Actual Netlify usage also depends on tokens, function execution, database use, traffic and deployment activity.
 
 A repository scan searches up to 100 recently updated closed issues and reads up to 12 new or changed comment pages, plus a limited number of explicit parent links. It reuses unchanged threads. Each thread keeps up to 24 recent nonempty human replies posted after the latest closure. Long threads are sampled. Old activity, unrecognized duplicate wording and comments outside the scan can be missed. Search results and labels can change. Open the source before reopening an issue.
 

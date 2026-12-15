@@ -1,3 +1,4 @@
+import { assess } from "./verdicts.mjs";
 import { randomBytes } from "node:crypto";
 import { Fault, hash, parseRepo, scan } from "./github.mjs";
 import { analyze, groupThreads } from "./signals.mjs";
@@ -60,14 +61,13 @@ export async function sync(
       undefined,
       deadline - 2500,
     );
-    await analyze(
-      data,
-      src.snapshot || {},
-      () =>
-        reserve(pool, "ai", Number(process.env.AFTERCLOSE_AI_BATCHES ?? 24)),
-      undefined,
-      deadline,
-    );
+    const charge = () =>
+      reserve(pool, "ai", Number(process.env.AFTERCLOSE_AI_BATCHES ?? 50));
+    const previous = src.snapshot || {};
+    await Promise.all([
+      assess(data, previous, charge, deadline),
+      analyze(data, previous, charge, undefined, deadline),
+    ]);
     await pool.query(
       "UPDATE ac_sources SET snapshot=$2,synced=now(),lease=NULL,error=NULL WHERE repo=$1",
       [repo, JSON.stringify(data)],
@@ -148,7 +148,7 @@ async function view(pool, id) {
         : d.status;
     return { ...item, history, state, returned, revision: d?.revision || 0 };
   });
-  const { threads, ...info } = snapshot;
+  const { threads, verdicts, ...info } = snapshot;
   return {
     ...info,
     items,

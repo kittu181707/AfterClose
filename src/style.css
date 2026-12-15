@@ -1895,3 +1895,41 @@ article.highlight {
   height: 15px;
   flex: none;
 }
+
+.outcome {
+  margin: 0 0 21px;
+  font-size: 0.94rem;
+  line-height: 1.48;
+}
+.outcome .row {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.outcome p {
+  color: #515354;
+  margin: 4px 0 9px;
+}
+.outcome a {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: #f7f7f5;
+  border-left: 3px solid #ff6528;
+  border-radius: 0 10px 10px 0;
+  margin: 6px 0;
+  text-align: left;
+  font-weight: 490;
+  font-size: 0.91rem;
+}
+.outcome a:hover {
+  background: #fff3ec;
+}
+.outcome a small {
+  white-space: normal;
+}
+.outcome a svg {
+  width: 16px;
+}
+.briefList .row {
+  flex-wrap: wrap;
+}

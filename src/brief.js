@@ -31,6 +31,8 @@ export function briefItems(data, since) {
     })
     .sort(
       (a, b) =>
+        Number(b.item.verdict?.value === "still_broken") -
+          Number(a.item.verdict?.value === "still_broken") ||
         Number(!!b.item.returned) - Number(!!a.item.returned) ||
         Number(b.lead.kind === "report") - Number(a.lead.kind === "report") ||
         Date.parse(b.item.latest) - Date.parse(a.item.latest),

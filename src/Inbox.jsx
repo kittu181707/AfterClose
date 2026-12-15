@@ -1,3 +1,4 @@
+import { verdictLabel, sources, summary } from "./verdict";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   ArrowUpRight,
@@ -37,7 +38,7 @@ import { copy } from "./clipboard";
 const types = {
   report: "Still happening",
   evidence: "New evidence",
-  confirmed: "Fix confirmed",
+  confirmed: "Success reported",
   request: "Follow-up",
   other: "Discussion",
 };
@@ -89,6 +90,45 @@ function Tag({ value }) {
       <Icon />
       {types[value]}
     </span>
+  );
+}
+function VerdictTag({ item }) {
+  const value = item.verdict?.value;
+  const tone =
+    value === "still_broken"
+      ? "report"
+      : value === "holding"
+        ? "confirmed"
+        : "other";
+  const Icon = value === "unclear" ? MessageCircleQuestion : symbols[tone];
+  return (
+    <span className={"tag " + tone}>
+      <Icon />
+      {verdictLabel(item.verdict)}
+    </span>
+  );
+}
+function Outcome({ item }) {
+  const v = item.verdict;
+  return (
+    <section className="outcome" aria-label="Closure verdict">
+      <div className="row">
+        <strong>Did closing it settle the issue?</strong>
+        {v?.source === "gateway" && <small>AI Gateway</small>}
+      </div>
+      <p>{summary(item)}</p>
+      {sources(item).map((c) => (
+        <a key={c.key} href={href(item.repo, c)} {...external}>
+          <span>
+            “{c.quote}”{" "}
+            <small>
+              · @{c.author} · {day(c.at)}
+            </small>
+          </span>
+          <ArrowUpRight />
+        </a>
+      ))}
+    </section>
   );
 }
 function Chart({ item, active, pick }) {
@@ -391,7 +431,16 @@ function Investigation({ item, decide, name, busy, back }) {
           animate={{ opacity: 1, y: 0 }}
         >
           <div className="labels">
-            <Tag value={item.kind} />
+            <VerdictTag item={item} />
+            {item.verdict?.previous && (
+              <small>
+                Changed from{" "}
+                {verdictLabel({
+                  value: item.verdict.previous,
+                  completed: item.verdict.previousCompleted,
+                })}
+              </small>
+            )}
             {item.returned && (
               <span className="returned">New since review</span>
             )}
@@ -399,6 +448,7 @@ function Investigation({ item, decide, name, busy, back }) {
               item.topics.includes("confirmed") && <small>Mixed reports</small>}
           </div>
           <h2>{item.title}</h2>
+          <Outcome item={item} />
           <div className="actions">
             {item.state !== "reviewed" && (
               <button className="black" onClick={() => act("reviewed")}>
@@ -542,6 +592,9 @@ function Morning({ data, previous, close, jump }) {
         " " +
         item.title +
         "\n" +
+        "Overall verdict · " +
+        verdictLabel(item.verdict) +
+        "\n" +
         types[lead.kind] +
         " · " +
         day(lead.at) +
@@ -586,7 +639,7 @@ function Morning({ data, previous, close, jump }) {
             {rows.map(({ item, lead }) => (
               <section key={item.id}>
                 <div className="row">
-                  <Tag value={lead.kind} />
+                  <VerdictTag item={item} />
                   <a href={href(item.repo, lead)} {...external}>
                     #{lead.issue} · {ago(lead.at)} <ArrowUpRight />
                   </a>
@@ -594,7 +647,9 @@ function Morning({ data, previous, close, jump }) {
                 <button onClick={() => jump(item.id)}>
                   {item.title} <ArrowUpRight />
                 </button>
-                <p>{excerpt(lead)}</p>
+                <p>
+                  {types[lead.kind]} · {excerpt(lead)}
+                </p>
               </section>
             ))}
           </div>
@@ -728,8 +783,10 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
                 replies.
               </p>
               <p>
-                AI Gateway · {data.gateway}. Labels without verified AI excerpts
-                use rules. Active inboxes sync every 30 seconds and pause after
+                Netlify AI Gateway · Labels {data.gateway} · Verdicts{" "}
+                {data.verdictGateway || "pending"}. Labels without verified AI
+                excerpts use rules. Verdicts without verified evidence stay
+                unclear. Active inboxes sync every 30 seconds and pause after
                 two idle minutes. Use J and K to move between issues, or / to
                 search.
               </p>
@@ -808,12 +865,14 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
               onClick={() => move(i.id)}
             >
               <div className="row">
-                <Tag value={i.kind} />
+                <VerdictTag item={i} />
                 <small>{ago(i.latest)}</small>
               </div>
               <h3>{i.title}</h3>
               <span className="excerpt">
-                {i.replies[0].quote || i.replies[0].body}
+                {i.verdict?.citations?.[0]?.quote ||
+                  i.replies[0].quote ||
+                  i.replies[0].body}
               </span>
               <div className="meta">
                 <span>#{i.id}</span>
