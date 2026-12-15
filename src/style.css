@@ -1944,3 +1944,45 @@ article.highlight {
 .version svg {
   width: 15px;
 }
+
+.examples {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 19px 0 0 4px;
+  flex-wrap: wrap;
+}
+.examples span {
+  font: 12px var(--mono);
+  color: #626362;
+}
+.example {
+  font-size: 14px;
+  gap: 5px;
+  border-bottom: 1px solid #fb6727;
+  padding: 3px 0;
+}
+.example svg {
+  width: 16px;
+  color: #d64509;
+}
+.actions .copyNote {
+  order: 1;
+}
+.actions textarea {
+  order: 2;
+}
+@media (max-width: 800px) {
+  .examples {
+    margin-top: 10px;
+  }
+  .example {
+    font-size: 13px;
+  }
+  .actions button {
+    flex: auto;
+  }
+  .art {
+    min-height: 180px;
+  }
+}

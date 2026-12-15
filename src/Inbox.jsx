@@ -1,3 +1,9 @@
+import {
+  reopenNote,
+  issueUrl as base,
+  replyUrl as href,
+  releaseUrl as baseRelease,
+} from "./reopen";
 import { verdictLabel, sources, summary } from "./verdict";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
@@ -61,10 +67,6 @@ const time = (s) =>
     hour: "numeric",
     minute: "2-digit",
   });
-const baseRelease = (repo, tag) =>
-  "https://github.com/" + repo + "/releases/tag/" + encodeURIComponent(tag);
-const base = (repo, id) => "https://github.com/" + repo + "/issues/" + id;
-const href = (repo, c) => base(repo, c.issue) + "#issuecomment-" + c.id;
 const external = { target: "_blank", rel: "noopener noreferrer" };
 const ago = (s) => {
   const minutes = Math.max(0, (Date.now() - Date.parse(s)) / 60000);
@@ -403,6 +405,33 @@ function Evidence({ item }) {
     </>
   );
 }
+function CopyNote({ item }) {
+  const [result, set] = useState("");
+  const text = reopenNote(item);
+  return (
+    <>
+      <button
+        className="outline copyNote"
+        type="button"
+        onClick={async () =>
+          set((await copy(text)) ? "Copied" : "Select and copy below")
+        }
+      >
+        {result === "Copied" ? <Check /> : <Copy />}
+        {result || "Copy reopen note"}
+      </button>
+      {result === "Select and copy below" && (
+        <textarea
+          aria-label="Reopen note"
+          rows={6}
+          readOnly
+          value={text}
+          onFocus={(e) => e.target.select()}
+        />
+      )}
+    </>
+  );
+}
 function Investigation({ item, decide, name, busy, back }) {
   const [draft, setDraft] = useState(null),
     [actor, type] = useState(name),
@@ -463,6 +492,7 @@ function Investigation({ item, decide, name, busy, back }) {
           <h2>{item.title}</h2>
           <Outcome item={item} />
           <div className="actions">
+            <CopyNote item={item} key={item.stamp} />
             {item.state !== "reviewed" && (
               <button className="black" onClick={() => act("reviewed")}>
                 <Check />

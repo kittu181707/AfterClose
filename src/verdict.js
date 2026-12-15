@@ -1,4 +1,5 @@
-export function verdictLabel({ value, completed } = {}) {
+export function verdictLabel(verdict) {
+  const { value, completed } = verdict || {};
   if (value === "still_broken")
     return completed ? "Still broken" : "Still being reported";
   return value === "holding" ? "Holding" : "Unclear";

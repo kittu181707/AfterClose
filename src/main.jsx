@@ -25,6 +25,7 @@ import "@fontsource-variable/dm-sans";
 import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./style.css";
 
+const EXAMPLE = "openai/codex";
 const read = (name, empty) => {
   try {
     return JSON.parse(localStorage.getItem("ac:" + name)) ?? empty;
@@ -102,14 +103,18 @@ function Sculpture({ busy }) {
 }
 function Landing({ open, load, busy, error, history, visit }) {
   const [input, type] = useState(""),
-    [slow, wait] = useState(false);
+    [elapsed, wait] = useState(0);
   useEffect(() => {
     if (!busy) {
-      wait(false);
+      wait(0);
       return;
     }
-    const t = setTimeout(() => wait(true), 7000);
-    return () => clearTimeout(t);
+    const begin = Date.now();
+    const t = setInterval(
+      () => wait(Math.floor((Date.now() - begin) / 1000)),
+      1000,
+    );
+    return () => clearInterval(t);
   }, [busy]);
   return (
     <main className="landing">
@@ -138,8 +143,8 @@ function Landing({ open, load, busy, error, history, visit }) {
           transition={{ delay: 0.24, duration: 0.55 }}
         >
           <p>
-            See what people report after a GitHub issue closes, from recurring
-            bugs to confirmed fixes.
+            Did the fix hold? Review reports on closed GitHub issues and copy
+            the evidence your team needs.
           </p>
           <form
             className="launch"
@@ -176,15 +181,30 @@ function Landing({ open, load, busy, error, history, visit }) {
           </form>
           {busy ? (
             <div className="scanning" role="status">
-              {slow
-                ? "Still checking GitHub. The first scan can take a minute."
-                : "Checking closed issues and reading follow-ups…"}
+              <span aria-hidden="true">{elapsed}s · </span>
+              {elapsed < 8
+                ? "Checking for replies after closure…"
+                : "Waiting for scan results. A fresh scan can take up to a minute."}
             </div>
           ) : error ? (
             <div role="alert">{error}</div>
           ) : (
             <div className="caption">
               <LockKeyhole /> Read-only access to public repositories
+            </div>
+          )}
+          {!busy && (
+            <div className="examples">
+              <button
+                className="example"
+                onClick={() => {
+                  type(EXAMPLE);
+                  load(EXAMPLE);
+                }}
+              >
+                Try an example <ArrowRight />
+              </button>
+              <span>{EXAMPLE}</span>
             </div>
           )}
           {!!history.length && !busy && (
@@ -589,7 +609,7 @@ function App() {
             ],
             [
               "Read the evidence",
-              "Compare the original issue with later reports. Linked duplicates appear together when a project contributor explicitly identifies the original.",
+              "Check the verdict against linked replies and release dates. A verified quote shows what someone said. You decide whether to reopen.",
             ],
             [
               "Review together",

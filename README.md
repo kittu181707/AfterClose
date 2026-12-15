@@ -6,8 +6,8 @@ AfterClose gives maintainers a shared morning inbox for those replies. It reads 
 
 ## Try a real investigation
 
-1. Enter a public `owner/repo` or a closed issue URL. For a linked example, try [openai/codex#8445](https://github.com/openai/codex/issues/8445). The result depends on current GitHub data.
-2. Follow the timeline to a reply. Open its timestamp to verify the source. A duplicate joins its original when a contributor identifies the same-repository issue in a supported phrase.
+1. Select **Try an example** to scan [openai/codex](https://github.com/openai/codex), or enter a public `owner/repo` or a closed issue URL. For a focused retest, try [openai/codex#34871](https://github.com/openai/codex/issues/34871). The result depends on current GitHub data.
+2. Check the verdict against its linked quotes. **Copy reopen note** prepares Markdown with evidence and source links for your review. AfterClose never posts it. Follow the timeline to a reply. Open its timestamp to verify the source. A duplicate joins its original when a contributor identifies the same-repository issue in a supported phrase.
 3. Select **Share**, open the link in another tab and claim the investigation. Add a team note and refresh the other tab. Decisions stay in the workspace.
 4. Mark it reviewed or choose **Later** for 24 hours. A change to the sampled reply set brings it back to the inbox.
 5. On your next visit, open **Morning brief**. Choose the last 24 hours, last seven days, all open follow-ups or the period since the last scan seen on this browser. Copy a short brief with GitHub comment links. Team notes are excluded.
