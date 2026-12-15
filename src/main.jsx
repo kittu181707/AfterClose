@@ -1,3 +1,5 @@
+import Today from "./Today";
+import { visitSnapshot } from "./visits";
 import { forgetExpired } from "./brief";
 import Modal from "./Modal";
 import React, { useEffect, useState, useRef } from "react";
@@ -230,7 +232,7 @@ function Landing({ open, load, busy, error, history, visit }) {
     </main>
   );
 }
-function Digest({ digest, busy, saveDigest, error }) {
+function Digest({ digest, busy, saveDigest, error, test }) {
   const [url, setUrl] = useState("");
   const [message, setMessage] = useState("");
   async function update(value) {
@@ -256,6 +258,18 @@ function Digest({ digest, busy, saveDigest, error }) {
       {digest ? (
         <div className="row">
           <strong>{digest.service} connected</strong>
+          <button
+            className="outline"
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setMessage("");
+              if (await test())
+                setMessage("Test message sent to " + digest.service + ".");
+            }}
+          >
+            Send test message
+          </button>
           <button
             type="button"
             className="outline"
@@ -336,7 +350,8 @@ function App() {
     const t = setTimeout(() => tell(""), 3000);
     return () => clearTimeout(t);
   }, [toast]);
-  const previous = useRef(null);
+  const previous = useRef(null),
+    priorVisit = useRef(null);
   const version = useRef(0),
     timer = useRef(),
     skip = useRef(null),
@@ -379,28 +394,24 @@ function App() {
       }
       if (action === "create" || (action === "read" && !quiet)) {
         const key = result.token || token;
-        previous.current = history.find((x) => x.token === key)?.lastScan;
+        priorVisit.current = history.find((x) => x.token === key);
+        previous.current = priorVisit.current?.lastScan;
         remember(
           [
             {
               name: result.repo + (result.focus ? " #" + result.focus : ""),
               token: key,
-              lastScan: result.scannedAt,
+              ...visitSnapshot(result, priorVisit.current),
             },
             ...history.filter((x) => x.token !== key),
           ].slice(0, 16),
         );
       }
-      if (action === "refresh" || quiet) {
+      if (action !== "create" && (action !== "read" || quiet)) {
         store((rooms) => {
-          if (
-            !rooms.some(
-              (r) => r.token === token && r.lastScan !== result.scannedAt,
-            )
-          )
-            return rooms;
+          if (!rooms.some((r) => r.token === token)) return rooms;
           const saved = rooms.map((r) =>
-            r.token === token ? { ...r, lastScan: result.scannedAt } : r,
+            r.token === token ? { ...r, ...visitSnapshot(result, r) } : r,
           );
           save("workspaces", saved);
           return saved;
@@ -524,9 +535,16 @@ function App() {
           </button>
         )}
         <nav>
+          {history.length > 0 && (!token || data) && (
+            <button className="todayButton" onClick={() => open("today")}>
+              Today
+            </button>
+          )}
           {!token ? (
             <>
-              <button onClick={() => open("how")}>How it works</button>
+              <button className="howButton" onClick={() => open("how")}>
+                How it works
+              </button>
               <button className="outline" onClick={() => open("rooms")}>
                 <FolderOpen />
                 Workspaces
@@ -606,6 +624,7 @@ function App() {
             </div>
           )}
           <Inbox
+            priorVisit={priorVisit.current}
             previous={previous.current}
             key={token}
             data={data}
@@ -626,12 +645,28 @@ function App() {
           {toast}
         </div>
       )}
+      {modal === "today" && (
+        <Today
+          rooms={history.map((r) =>
+            r.token === token && priorVisit.current ? priorVisit.current : r,
+          )}
+          request={request}
+          close={close}
+          visit={(id) => (id === token ? close() : visit(id))}
+          forget={(id) => remember(forgetExpired(history, id))}
+        />
+      )}
       {modal === "rooms" && (
         <Modal title="Workspaces" close={close}>
           <p>
             Recent review links on this browser. Removing a link only clears it
             from this list.
           </p>
+          {history.length > 0 && (
+            <button className="outline" onClick={() => open("today")}>
+              Today across workspaces
+            </button>
+          )}
           {history.map((item) => (
             <div className="row room" key={item.token}>
               <button
@@ -665,6 +700,7 @@ function App() {
           <Share token={token} />
           <Digest
             digest={data.digest}
+            test={() => run("testDigest")}
             busy={!!busy}
             error={error}
             saveDigest={(destination) => run("digest", { destination })}

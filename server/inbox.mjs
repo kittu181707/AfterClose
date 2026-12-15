@@ -1,4 +1,4 @@
-import { configure, deliver } from "./digest.mjs";
+import { configure, deliver, testDigest } from "./digest.mjs";
 import { assess } from "./verdicts.mjs";
 import { randomBytes } from "node:crypto";
 import { Fault, hash, parseRepo, scan } from "./github.mjs";
@@ -189,6 +189,7 @@ async function operate(pool, body, reader) {
     [id],
   );
   if (action === "refresh") await sync(pool, room.repo, reader);
+  else if (action === "testDigest") await testDigest(pool, id);
   else if (action === "digest")
     await configure(pool, id, body.destination, room.snapshot);
   else if (action === "decide") {

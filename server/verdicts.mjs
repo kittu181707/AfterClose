@@ -127,6 +127,7 @@ export async function assess(
       context,
       last,
       lastCompleted: prior?.completed ?? prior?.lastCompleted,
+      changedAt: prior?.changedAt,
       citations: [],
     };
     if (batch.length < 8) batch.push(inputFor(item));
@@ -164,6 +165,10 @@ export async function assess(
         stamp,
         previous,
         previousCompleted: lastCompleted,
+        assessedAt: new Date().toISOString(),
+        changedAt: previous
+          ? new Date().toISOString()
+          : data.verdicts[input.id].changedAt,
       };
       accepted++;
     }

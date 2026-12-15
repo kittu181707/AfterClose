@@ -2013,3 +2013,112 @@ article.highlight {
   max-height: 32dvh;
   overflow: auto;
 }
+.filters {
+  flex: none;
+  max-height: 68dvh;
+  overflow: auto;
+}
+.ownership,
+.replyLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ownership {
+  margin-top: 10px;
+}
+.ownership button,
+.todayButton {
+  font-size: 13px;
+  gap: 6px;
+  color: #525456;
+  border-radius: 8px;
+  padding: 5px 9px;
+  line-height: 1.4;
+}
+.ownership button[aria-pressed="true"] {
+  color: #fff;
+  background: #252628;
+}
+.ownership span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.todayButton {
+  font-weight: 680;
+  color: #ad360b;
+}
+.quietVisit,
+.catchup {
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0 6px 12px;
+  padding: 0 5px;
+  color: #56585b;
+}
+.catchup {
+  background: #fff5ec;
+  border: 1px solid #fed8be;
+  border-radius: 12px;
+  padding: 11px 13px;
+  color: #692609;
+}
+.catchup summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.catchup summary span,
+.todayIssue small {
+  display: block;
+  font-weight: 500;
+}
+.catchup button {
+  padding: 5px 0;
+  text-align: left;
+  justify-content: flex-start;
+  font-size: 13px;
+}
+.todayList section {
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+.todayList p {
+  margin: 6px 0;
+  font-size: 14px;
+}
+.todayList .row {
+  gap: 14px;
+}
+.todayList .row button {
+  flex: none;
+}
+.todayIssue {
+  font-size: 14px;
+  margin: 10px 0;
+}
+.digest .row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.digest .row strong {
+  width: 100%;
+}
+.deliveryError {
+  color: #a23508;
+}
+@media (max-width: 800px) {
+  .home nav:has(.todayButton) .howButton {
+    display: none;
+  }
+  .studio nav .todayButton {
+    font-size: 13px;
+    padding: 8px 4px;
+  }
+  .studio .switch {
+    flex: 1;
+    max-width: none;
+  }
+  .studio header {
+    gap: 8px;
+  }
+}

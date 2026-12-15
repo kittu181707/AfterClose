@@ -71,6 +71,8 @@ test("one bounded call validates evidence, caches by stamp, and tracks flips", a
       },
     ],
   }));
+  assert.ok(Date.parse(next.verdicts[1].changedAt));
+  assert.ok(!copy.verdicts[1].changedAt);
   assert.equal(next.verdicts[1].previous, "still_broken");
   assert.equal(verdictLabel(next.verdicts[1]), "Holding");
   assert.equal(sources(groupThreads(next)[0])[0].issue, 1);

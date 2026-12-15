@@ -15,6 +15,39 @@ export function provider(url) {
   if (slack.test(url)) return "Slack";
   if (discord.test(url)) return "Discord";
 }
+// Three rolling, atomic slots. Replacing a destination doesn't reset the limit.
+export async function testDigest(pool, id) {
+  const {
+    rows: [saved],
+  } = await pool.query("SELECT destination FROM ac_digests WHERE room=$1", [
+    id,
+  ]);
+  if (!provider(saved?.destination))
+    throw new Fault(400, "Save a valid webhook before sending a test.");
+  for (let slot = 0; slot < 3; slot++) {
+    const { rowCount } = await pool.query(
+      "INSERT INTO ac_budgets(bucket,used) VALUES($1,1) ON CONFLICT(bucket) DO UPDATE SET created=now() WHERE ac_budgets.created <= now()-interval '1 hour' RETURNING used",
+      ["webhook:" + id + ":" + slot],
+    );
+    if (!rowCount) continue;
+    if (
+      !(await sendDigest(
+        saved.destination,
+        "AfterClose test message. Your morning digest is connected.",
+        5000,
+      ))
+    )
+      throw new Fault(
+        502,
+        "Test delivery failed. Check the saved webhook and try again.",
+      );
+    return;
+  }
+  throw new Fault(
+    429,
+    "Three test messages per workspace per hour. Try again later.",
+  );
+}
 function current(snapshot) {
   return Object.fromEntries(
     Object.entries(snapshot?.verdicts || {})

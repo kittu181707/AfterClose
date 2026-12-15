@@ -46,6 +46,8 @@ import {
   X,
   Undo2,
 } from "lucide-react";
+import { CatchUp } from "./Today";
+import { inQueue } from "./visits";
 import { motion } from "motion/react";
 import Modal from "./Modal";
 import { briefItems, firstPeriod, sampleCounts } from "./brief";
@@ -623,7 +625,11 @@ function Investigation({ data, item, decide, name, busy, back }) {
           )}
           {latest && (
             <>
-              <button className="history" onClick={() => expand(!log)}>
+              <button
+                aria-expanded={log}
+                className="history"
+                onClick={() => expand(!log)}
+              >
                 <History />
                 {states[latest.status]} · {latest.actor} ·{" "}
                 {time(latest.changed)} <ChevronDown />
@@ -771,7 +777,15 @@ function Morning({ data, previous, close, jump }) {
     </Modal>
   );
 }
-export default function Inbox({ data, name, busy, decide, open, previous }) {
+export default function Inbox({
+  data,
+  name,
+  busy,
+  decide,
+  open,
+  previous,
+  priorVisit,
+}) {
   const [brief, showBrief] = useState(false);
   const [state, choose] = useState("open"),
     [kind, filter] = useState(""),
@@ -783,7 +797,7 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
     () =>
       data.items.filter(
         (i) =>
-          i.state === state &&
+          inQueue(i, state, name) &&
           (!kind || i.topics.includes(kind)) &&
           (!query ||
             [
@@ -794,7 +808,7 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
               t.toLowerCase().includes(query.trim().toLowerCase()),
             )),
       ),
-    [data, state, kind, query],
+    [data, state, kind, query, name],
   );
   const item = list.find((i) => i.id === selected) || list[0];
   const move = (id) => {
@@ -957,6 +971,29 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
               </select>
             </label>
           </div>
+          <div
+            className="ownership"
+            aria-label="Assignment filters"
+            role="group"
+          >
+            {Object.entries({ unclaimed: "Unclaimed", mine: "Mine" }).map(
+              ([v, label]) => (
+                <button
+                  key={v}
+                  aria-pressed={state === v}
+                  onClick={() => {
+                    choose(state === v ? "open" : v);
+                    pick(null);
+                  }}
+                >
+                  {label}{" "}
+                  <span>
+                    {data.items.filter((i) => inQueue(i, v, name)).length}
+                  </span>
+                </button>
+              ),
+            )}
+          </div>
           {kind && (
             <button className="chip" onClick={() => filter("")}>
               {types[kind]} <X />
@@ -964,9 +1001,25 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
           )}
         </div>
         <div className="queue">
+          <CatchUp
+            data={data}
+            visit={priorVisit}
+            jump={(i) => {
+              choose(i.state);
+              filter("");
+              search("");
+              move(i.id);
+              requestAnimationFrame(() =>
+                document
+                  .getElementById("t" + i.id)
+                  ?.scrollIntoView({ block: "nearest" }),
+              );
+            }}
+          />
           {list.map((i) => (
             <button
               id={"t" + i.id}
+              aria-current={item === i ? "true" : undefined}
               className={"card " + (item === i ? "selected" : "")}
               key={i.id}
               onClick={() => move(i.id)}
@@ -1013,7 +1066,11 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
                 {query || kind
                   ? "Try another filter."
                   : data.items.length
-                    ? "Switch tabs to see other reviews."
+                    ? state === "mine"
+                      ? name
+                        ? "No active claims for " + name + "."
+                        : "Claim an investigation to save your display name."
+                      : "Switch tabs to see other reviews."
                     : "No qualifying replies in the threads checked. Try another public repository or a closed issue."}
               </p>
               {query || kind ? (

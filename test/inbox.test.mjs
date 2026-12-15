@@ -270,3 +270,39 @@ test("both model calls are budgeted and validated snapshot reuse costs no new ba
   assert.equal(b.gateway, "cached");
   assert.equal(n, 2);
 });
+test("webhook tests use only the stored URL and fixed text and enforce three attempts per rolling hour even in parallel", async (t) => {
+  const { token } = await call("create", { repo: "dev/testhook" });
+  const destination = "https://discord.com/api/webhooks/88/secretValue";
+  const send = () =>
+    call("testDigest", {
+      token,
+      destination: "https://other.invalid",
+      text: "@everyone",
+    });
+  assert.equal((await send()).code, 400);
+  await call("digest", { token, destination });
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    requests.push([url, opts.redirect, JSON.parse(opts.body)]);
+    return new Response(null, { status: requests.length === 1 ? 403 : 204 });
+  });
+  const results = await Promise.all([send(), send(), send(), send()]);
+  assert.deepEqual(results.map((r) => r.code).sort(), [200, 200, 429, 502]);
+  assert.equal(requests.length, 3);
+  for (const [url, redirect, body] of requests) {
+    assert.equal(url, destination);
+    assert.equal(redirect, "error");
+    assert.deepEqual(body.allowed_mentions.parse, []);
+    assert.equal(
+      body.content,
+      "AfterClose test message. Your morning digest is connected.",
+    );
+  }
+  assert.doesNotMatch(JSON.stringify(results), /secretValue/);
+  await call("digest", { token, destination });
+  assert.equal((await send()).code, 429);
+  await pool.query(
+    "UPDATE ac_budgets SET created=now()-interval '61 minutes' WHERE bucket LIKE 'webhook:%'",
+  );
+  assert.equal((await send()).code, 200);
+});

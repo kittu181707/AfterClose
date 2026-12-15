@@ -12,6 +12,8 @@ AfterClose gives maintainers a shared morning inbox for those replies. Netlify A
 4. Mark it reviewed or choose **Later** for 24 hours. A change to the sampled reply set brings it back to the inbox.
 5. On your next visit, open **Morning brief**. Choose the last 24 hours, last seven days, all open follow-ups or the period since the last scan seen on this browser. Copy a short brief with GitHub comment links. Team notes are excluded.
 
+**Since your last visit** compares the current sample to the one this browser last saw in that workspace. It shows newly observed replies, changed AI verdicts and reviews that returned. The first visit sets a baseline. **Today** reads the last saved scans across this browser’s workspace links without starting a scan. Opening a workspace can refresh it. **Unclaimed** shows the open queue. **Mine** shows active claims matching your last saved display name, ignoring case. Shared names can match more than one person.
+
 Use **J** and **K** to navigate the list and **/** to search. The landing illustration supports dragging and respects reduced motion. The application ships with no preloaded reports.
 
 ## Run locally
@@ -46,7 +48,7 @@ After deployment, open **Scan details** using the clock beside **Follow-ups**. C
 
 ## Morning digest and possible duplicates
 
-Open **Share** to save or remove a Slack incoming webhook or Discord channel webhook. Anyone with the workspace link can configure delivery. The server stores the URL in Netlify Database as a secret-bearing text value. Restrict database access. The inbox API returns the service name and failure flag only. Rotation requires replacing the webhook. The app does not send a test message.
+Open **Share** to save or remove a Slack incoming webhook or Discord channel webhook. Anyone with the workspace link can configure delivery. The server stores the URL in Netlify Database as a secret-bearing text value. Restrict database access. The inbox API returns the service name and failure flag only. Rotation requires replacing the webhook. Select **Send test message** to check the saved destination with fixed text. The limit is three attempts per workspace in a rolling hour.
 
 The daily job has 24 seconds for cleanup, scans and delivery. It checks up to 30 eligible subscriptions active in the past three days. Only changed Gateway verdicts since the saved baseline are sent, with public issue links. New issues, unavailable assessments, review notes and commenter text are excluded. Redirects are refused. Slack uses plain text and Discord disables mentions. Failed deliveries can retry on a later run and may repeat a partially delivered batch.
 
