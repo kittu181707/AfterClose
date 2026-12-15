@@ -77,6 +77,53 @@ export function excerpts({ body, spans }) {
   }
   return parts;
 }
+// Only server-generated IDs and enum values appear in the schema.
+export function responseFormat(batch, aliases) {
+  const object = (properties) => ({
+    type: "object",
+    properties,
+    required: Object.keys(properties),
+    additionalProperties: false,
+  });
+  const array = (items) => ({ type: "array", items });
+  const options = (values) => ({ type: "string", enum: values });
+  const keys = [...aliases.keys()];
+  const quotes = [...aliases.values()].flatMap((source) =>
+    Object.keys(source.quotes),
+  );
+  const reference = {
+    key: options(keys),
+    quote: options(quotes.length ? quotes : ["none"]),
+  };
+  const evidence = { $ref: "#/$defs/evidence" };
+  const verdicts = !!batch[0].replies;
+  const id = { type: "integer", enum: batch.map((i) => i.id) };
+  const side = object({ id, citation: evidence });
+  const schema = verdicts
+    ? object({
+        items: array(
+          object({
+            id,
+            verdict: options(["still_broken", "holding", "unclear"]),
+            reason: { type: "string" },
+            citations: array(evidence),
+          }),
+        ),
+        pairs: array(object({ left: side, right: side })),
+      })
+    : object({
+        items: array(object({ ...reference, kind: options(categories) })),
+      });
+  if (verdicts) schema.$defs = { evidence: object(reference) };
+  return {
+    type: "json_schema",
+    json_schema: {
+      name: verdicts ? "closure_review" : "reply_labels",
+      strict: true,
+      schema,
+    },
+  };
+}
 export async function completion(batch, timeout, prompt) {
   // Short batch-local identifiers avoid asking the model to transcribe hashes.
   const aliases = new Map();
@@ -84,7 +131,9 @@ export async function completion(batch, timeout, prompt) {
     const alias = "r" + (aliases.size + 1);
     const pieces = excerpts({ body, spans });
     const quotes = Object.fromEntries(
-      Object.entries(pieces).map(([id, text]) => [alias + "." + id, text]),
+      Object.entries(pieces)
+        .slice(0, 12)
+        .map(([id, text]) => [alias + "." + id, text]),
     );
     aliases.set(alias, { key, quotes });
     return { ...meta, key: alias, body: quotes };
@@ -109,7 +158,7 @@ export async function completion(batch, timeout, prompt) {
       model: "gpt-4.1-mini",
       temperature: 0,
       max_completion_tokens: 2500,
-      response_format: { type: "json_object" },
+      response_format: responseFormat(batch, aliases),
       messages: [
         {
           role: "system",

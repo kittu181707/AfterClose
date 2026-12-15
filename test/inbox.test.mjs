@@ -204,6 +204,14 @@ test("both model calls are budgeted and validated snapshot reuse costs no new ba
     assert.match(payload.messages[0].content, /untrusted/);
     const key = item.replies?.[0].key ?? item.key;
     assert.equal(key, "r1");
+    assert.equal(payload.response_format.type, "json_schema");
+    const { strict, schema } = payload.response_format.json_schema;
+    assert.equal(strict, true);
+    const fields = schema.properties.items.items.properties;
+    const evidence = item.replies ? schema.$defs.evidence.properties : fields;
+    assert.deepEqual(evidence.key.enum, ["r1"]);
+    assert.deepEqual(evidence.quote.enum, ["r1.q1"]);
+    if (item.replies) assert.deepEqual(fields.id.enum, [1]);
     const quote = "r1.q1";
     const result = item.replies
       ? {
