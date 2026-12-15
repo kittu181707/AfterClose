@@ -4,7 +4,16 @@ import {
   replyUrl as href,
   releaseUrl as baseRelease,
 } from "./reopen";
-import { verdictLabel, sources, summary } from "./verdict";
+import {
+  verdictLabel,
+  sources,
+  summary,
+  assessed,
+  types,
+  leadReply,
+  description,
+  gatewayStatus,
+} from "./verdict";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   ArrowUpRight,
@@ -41,13 +50,6 @@ import { motion } from "motion/react";
 import Modal from "./Modal";
 import { briefItems, firstPeriod, sampleCounts } from "./brief";
 import { copy } from "./clipboard";
-const types = {
-  report: "Still happening",
-  evidence: "New evidence",
-  confirmed: "Success reported",
-  request: "Follow-up",
-  other: "Discussion",
-};
 const states = {
   open: "Inbox",
   claimed: "Claimed",
@@ -97,6 +99,12 @@ function Tag({ value }) {
   );
 }
 function VerdictTag({ item }) {
+  if (!assessed(item))
+    return (
+      <span className="replyLabel">
+        <Tag value={leadReply(item)?.kind || "other"} /> <small>Reply</small>
+      </span>
+    );
   const value = item.verdict?.value;
   const tone =
     value === "still_broken"
@@ -113,6 +121,12 @@ function VerdictTag({ item }) {
   );
 }
 function Outcome({ item }) {
+  if (!assessed(item))
+    return (
+      <section className="outcome" aria-label="Reply summary">
+        <p>{summary(item)} The label describes a reply.</p>
+      </section>
+    );
   const v = item.verdict;
   return (
     <section className="outcome" aria-label="Closure verdict">
@@ -308,8 +322,8 @@ function Evidence({ item }) {
                 Linked to #{t.parent}
               </a>
             )}
-            {t.sampled && <span>Partial page</span>}
-            {t.stale && <span>Cached</span>}
+            {t.sampled && <span>Some replies are omitted.</span>}
+            {t.stale && <span>Showing earlier replies.</span>}
           </div>
         ))}
       </div>
@@ -504,6 +518,7 @@ function Investigation({ data, item, decide, name, busy, back }) {
               <small>
                 Changed from{" "}
                 {verdictLabel({
+                  source: "gateway",
                   value: item.verdict.previous,
                   completed: item.verdict.previousCompleted,
                 })}
@@ -662,8 +677,7 @@ function Morning({ data, previous, close, jump }) {
         " " +
         item.title +
         "\n" +
-        "Overall verdict · " +
-        verdictLabel(item.verdict) +
+        description(item) +
         "\n" +
         types[lead.kind] +
         " · " +
@@ -701,7 +715,7 @@ function Morning({ data, previous, close, jump }) {
         {period === "previous" &&
           " Showing replies posted after the scan you last saw on this browser."}
         {(data.failed > 0 || data.incomplete || data.error) &&
-          " Some data is missing or cached."}
+          " Some replies may be missing or out of date."}
       </p>
       {rows.length ? (
         <>
@@ -824,6 +838,7 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
             <h1>Follow-ups</h1>
             <button
               aria-label="Scan details"
+              aria-expanded={info}
               className="small"
               onClick={() => about(!info)}
             >
@@ -861,8 +876,16 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
                     <br />
                   </>
                 )}
-                Netlify AI Gateway · Labels {data.gateway} · Verdicts{" "}
-                {data.verdictGateway || "pending"}.{" "}
+                <b>Netlify AI Gateway</b>
+                <br />
+                {data.items.length ? (
+                  <>
+                    {gatewayStatus(data.gateway)}{" "}
+                    {gatewayStatus(data.verdictGateway, true)}
+                  </>
+                ) : (
+                  "No replies to assess."
+                )}{" "}
                 {
                   data.items.filter((i) => i.verdict?.source === "gateway")
                     .length
@@ -870,9 +893,9 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
                 of {data.items.length}{" "}
                 {data.items.length === 1 ? "investigation" : "investigations"}{" "}
                 assessed. Labels without verified AI excerpts use rules.
-                Verdicts without verified evidence stay unclear. Active inboxes
-                sync every 30 seconds and pause after two idle minutes. Use J
-                and K to move between issues, or / to search.
+                Investigations without a verdict show a reply label. Active
+                inboxes sync every 30 seconds and pause after two idle minutes.
+                Use J and K to move between issues, or / to search.
               </p>
               <button onClick={() => open("privacy")}>
                 Data & privacy <ArrowUpRight />
@@ -881,7 +904,7 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
           )}
           {(!!data.failed || data.incomplete || data.error) && (
             <p className="warn">
-              {data.error || "Partial scan. Some GitHub data was unavailable."}
+              {data.error || "GitHub didn’t return all the requested data."}
             </p>
           )}
           <div className="tabs">
@@ -955,8 +978,8 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
               <h3>{i.title}</h3>
               <span className="excerpt">
                 {i.verdict?.citations?.[0]?.quote ||
-                  i.replies[0].quote ||
-                  i.replies[0].body}
+                  leadReply(i).quote ||
+                  leadReply(i).body}
               </span>
               <div className="meta">
                 <span>#{i.id}</span>

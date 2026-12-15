@@ -7,6 +7,7 @@ const item = {
   title: "Panel",
   history: [{ note: "private" }],
   verdict: {
+    source: "gateway",
     value: "still_broken",
     completed: true,
     reason: "Persistence reported.",
@@ -38,7 +39,8 @@ test("copyable Markdown cites the correct thread and excludes notes", () => {
 });
 test("fallback notes label uncertainty and escape comment Markdown", () => {
   const text = reopenNote({ ...item, verdict: null });
-  assert.match(text, /Unclear/);
+  assert.doesNotMatch(text, /Unclear/);
+  assert.match(text, /Reply label · Still happening/);
   assert.ok(text.includes("\\@all \\[link\\]"));
   assert.doesNotMatch(text, /revisit/);
 });

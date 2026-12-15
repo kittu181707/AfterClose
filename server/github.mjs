@@ -77,7 +77,7 @@ export async function github(path, timeout = 11000, reportAccess) {
   if (!response.ok)
     throw new Fault(
       502,
-      "GitHub is unavailable for this request. Try again later.",
+      "GitHub didn’t respond to this request. Try again later.",
     );
   // Persist only the authentication mode of a successful GitHub response.
   reportAccess?.(token ? "Authenticated" : "Anonymous");
@@ -267,7 +267,7 @@ export async function scan(
     throw new Fault(503, "Scan timed out. Please try again.");
   if (failed && failed === calls)
     throw err?.status === 404
-      ? new Fault(503, "Comment pages are unavailable.")
+      ? new Fault(503, "GitHub didn’t return the comment pages.")
       : err;
   const parents = [
     ...new Set(

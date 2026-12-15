@@ -94,7 +94,7 @@ test("unknown AI outcome always shows counts and no citations", async () => {
     await assess(d, {}, reserve, deadline, run);
     assert.equal(d.verdictGateway, status);
     const item = groupThreads(d)[0];
-    assert.equal(verdictLabel(item.verdict), "Unclear");
+    assert.equal(verdictLabel(item.verdict), "");
     assert.match(summary(item), /1 reply/);
     assert.deepEqual(sources(item), []);
   }
@@ -145,4 +145,23 @@ test("possible duplicates need two distinct investigations and two exact quotes,
   const next = { threads: [thread(), thread(2, "edited")] };
   await assess(next, data, ok, Infinity, null);
   assert.deepEqual(next.pairs, []);
+});
+import { description, gatewayStatus } from "../src/verdict.js";
+test("distinguish an assessed unclear outcome from every reply fallback", () => {
+  const i = { replies: [{ kind: "report" }], verdict: { value: "unclear" } };
+  assert.equal(description(i), "Reply label · Still happening");
+  i.verdict.source = "gateway";
+  assert.equal(description(i), "Overall verdict · Unclear");
+  for (const s of [
+    "ready",
+    "cached",
+    "partial",
+    "invalid",
+    "limited",
+    "deferred",
+    "unavailable",
+    "disabled",
+  ])
+    for (const v of [true, false])
+      assert.doesNotMatch(gatewayStatus(s, v), new RegExp(s, "i"));
 });

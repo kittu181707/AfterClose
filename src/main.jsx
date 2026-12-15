@@ -424,7 +424,7 @@ function App() {
       if (action === "refresh" && !result.error)
         tell(
           result.scannedAt === data?.scannedAt
-            ? "Showing the latest cached scan"
+            ? "Showing the most recent scan"
             : "Scan updated",
         );
       return true;

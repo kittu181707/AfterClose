@@ -2000,3 +2000,16 @@ article.highlight {
 .related a {
   border-color: #9974bf;
 }
+.replyLabel {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.replyLabel small {
+  font-weight: 500;
+}
+.info {
+  max-height: 32dvh;
+  overflow: auto;
+}

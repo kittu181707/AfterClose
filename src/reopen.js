@@ -1,4 +1,10 @@
-import { sources, summary, verdictLabel } from "./verdict.js";
+import {
+  sources,
+  summary,
+  verdictLabel,
+  assessed,
+  description,
+} from "./verdict.js";
 
 export const issueUrl = (repo, id) =>
   "https://github.com/" + repo + "/issues/" + id;
@@ -18,7 +24,10 @@ export function reopenNote(item) {
       issueUrl(item.repo, item.id) +
       ") · " +
       literal(item.title),
-    "**" + verdictLabel(item.verdict) + "** — " + literal(summary(item)),
+    "**" +
+      (assessed(item) ? verdictLabel(item.verdict) : description(item)) +
+      "** — " +
+      literal(summary(item)),
   ];
   const versions = new Map();
   for (const c of item.replies) {

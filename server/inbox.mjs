@@ -269,7 +269,7 @@ export async function inbox(req, getPool, reader = scan) {
     if (e instanceof Fault) return reply(e.status, { message: e.message });
     console.error("Inbox unavailable", e.name, e.code);
     return reply(503, {
-      message: "Workspace database unavailable. Please try again.",
+      message: "Couldn’t reach the workspace database. Please try again.",
     });
   }
 }
