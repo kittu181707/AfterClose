@@ -28,7 +28,6 @@ import "@fontsource-variable/dm-sans";
 import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./style.css";
 
-const EXAMPLE = "openai/codex#34871";
 const read = (name, empty) => {
   try {
     return JSON.parse(localStorage.getItem("ac:" + name)) ?? empty;
@@ -148,8 +147,8 @@ function Landing({ open, load, busy, error, history, visit }) {
           transition={{ delay: 0.24, duration: 0.55 }}
         >
           <p>
-            Did the fix hold? Review reports on closed GitHub issues and copy
-            the evidence your team needs.
+            Find new replies on closed GitHub issues. Check whether the fix held
+            and share the evidence with your team.
           </p>
           <form
             className="launch"
@@ -195,26 +194,12 @@ function Landing({ open, load, busy, error, history, visit }) {
             <div role="alert">{error}</div>
           ) : (
             <div className="caption">
-              <LockKeyhole /> Read-only access to public repositories
-            </div>
-          )}
-          {!busy && (
-            <div className="examples">
-              <button
-                className="example"
-                onClick={() => {
-                  type(EXAMPLE);
-                  load(EXAMPLE);
-                }}
-              >
-                Try an example <ArrowRight />
-              </button>
-              <span>{EXAMPLE}</span>
+              <LockKeyhole /> Public repositories and closed issues · Read-only
             </div>
           )}
           {!!history.length && !busy && (
             <button className="resume" onClick={() => visit(history[0].token)}>
-              Return to {history[0].name}
+              Resume last workspace
               <ArrowRight />
             </button>
           )}
@@ -784,11 +769,12 @@ function App() {
             permissions.
           </p>
           <p>
-            Netlify Database caches public results across workspaces. Display
-            names, notes and decisions are visible to anyone with your workspace
-            link. Optional webhook URLs are stored server-side and never
-            displayed after saving. Use an alias and keep sensitive information
-            out of notes.
+            Netlify Database shares public scans across workspaces for 20
+            minutes. Verified AI assessments are reused until the evidence
+            changes. Display names, notes and decisions are visible to anyone
+            with your workspace link. Optional webhook URLs are stored
+            server-side and never displayed after saving. Use an alias and keep
+            sensitive information out of notes.
           </p>
           <p>
             Inactive workspaces expire after 30 days during scheduled cleanup.

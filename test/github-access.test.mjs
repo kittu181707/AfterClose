@@ -1,21 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { scan, parseRepo } from "../server/github.mjs";
+import { scan } from "../server/github.mjs";
 
-test("the example opens the specific issue documented in the walkthrough", async () => {
+test("landing page starts empty and only scans a user-supplied source", async () => {
   const src = await readFile(
     new URL("../src/main.jsx", import.meta.url),
     "utf8",
   );
-  const example = src.match(/const EXAMPLE = "([^"]+)"/)[1];
-  assert.equal(parseRepo(example), "openai/codex#34871");
-  assert.match(src, /load\(EXAMPLE\)/);
-  const docs = await readFile(new URL("../README.md", import.meta.url), "utf8");
-  assert.ok(
-    docs.includes(
-      "[" + example + "](https://github.com/openai/codex/issues/34871)",
-    ),
+  assert.match(src, /\[input, type\] = useState\(""\)/);
+  assert.match(src, /load\(input\)/);
+  assert.doesNotMatch(
+    src,
+    /Try an example|openai\/codex|34871|load\(EXAMPLE\)/i,
   );
 });
 test("a successful GitHub scan exposes only its access mode and rejects expired credentials", async (t) => {

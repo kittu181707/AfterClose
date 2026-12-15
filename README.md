@@ -6,7 +6,7 @@ AfterClose gives maintainers a shared morning inbox for those replies. Netlify A
 
 ## Try a real investigation
 
-1. Select **Try an example** to scan [openai/codex#34871](https://github.com/openai/codex/issues/34871), or paste a public repository or closed issue URL. The [follow-up on version 0.177.4](https://github.com/openai/codex/issues/34871#issuecomment-7717367585) describes readable Arabic replies alongside reversed drafts and status text. Results come from live or recently cached GitHub data.
+1. Paste a public GitHub repository (`owner/repo`) or a closed issue URL, then select **Scan**. For a focused investigation, pick an issue with comments posted after closure. Results come from GitHub or the most recent shared scan. If the sampled threads have no qualifying replies, the inbox stays empty.
 2. Check the verdict against its linked quotes. **Copy reopen note** prepares Markdown with evidence and source links for your review. AfterClose never posts it. The summary counts assessed closures across the current scan, including reviewed items. Follow the timeline to a reply or open verdict history to compare earlier assessments. Open its timestamp to verify the source. A duplicate joins its original when a contributor identifies the same-repository issue in a supported phrase.
 3. Select **Share**, open the link in another tab and claim the investigation. Add a team note and refresh the other tab. Decisions stay in the workspace.
 4. Mark it reviewed or choose **Later** for 24 hours. A change to the sampled reply set brings it back to the inbox.
