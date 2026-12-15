@@ -50,7 +50,11 @@ export default function Today({ rooms, request, visit, forget, close }) {
                     Forget
                   </button>
                 ) : (
-                  <button className="small" onClick={() => visit(room.token)}>
+                  <button
+                    className="small"
+                    aria-label={"Open " + room.name}
+                    onClick={() => visit(room.token)}
+                  >
                     Open <ArrowRight />
                   </button>
                 )}

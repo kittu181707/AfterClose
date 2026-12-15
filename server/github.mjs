@@ -293,10 +293,14 @@ export async function scan(
   );
   for (
     let n = 2;
-    n <= 3 && page?.length === 30 && deadline - Date.now() > 9000;
+    n <= 4 && page?.length === 30 && deadline - Date.now() > 12000;
     n++
   ) {
-    if (stable.some((r) => Date.parse(r.at) <= oldest)) break;
+    if (
+      !Number.isFinite(oldest) ||
+      stable.some((r) => Date.parse(r.at) <= oldest)
+    )
+      break;
     try {
       page = await get(releasePath + "&page=" + n, undefined, 4000);
       stable = stableReleases(page)

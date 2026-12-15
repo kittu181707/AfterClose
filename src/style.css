@@ -88,7 +88,7 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 3px solid #e75821;
+  outline: 3px solid #b23c0f;
   outline-offset: 3px;
 }
 svg {
@@ -231,7 +231,7 @@ header {
   display: block;
   overflow: hidden;
   padding: 0.12em 0.06em;
-  margin: -0.12em -0.06em;
+  margin: -0.12em 0 -0.12em -0.06em;
   white-space: nowrap;
 }
 .cut span {
@@ -279,8 +279,8 @@ em {
 .launch:focus-within,
 .search:focus-within,
 .dropdown:focus-within {
-  box-shadow: 0 0 0 3px #ff500f25;
-  border-color: #ff5917;
+  box-shadow: 0 0 0 2px #b73b08;
+  border-color: #b73b08;
 }
 .launch input {
   font-size: 1rem;
@@ -659,10 +659,7 @@ article svg,
 }
 .card h3 {
   margin: 9px 0 11px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  display: block;
 }
 .meta,
 small,
@@ -1079,10 +1076,9 @@ aside {
 .card .excerpt {
   font-weight: 440;
   font-size: 0.855rem;
-  white-space: nowrap;
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
   letter-spacing: -0.012em;
   color: var(--muted);
 }
@@ -2242,4 +2238,66 @@ article.highlight {
 .aiProgress .syncDot {
   display: inline-block;
   margin-right: 5px;
+}
+.studio .switch span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.22;
+}
+.studio header {
+  height: auto;
+  min-height: 68px;
+  padding-block: 8px;
+}
+.studio nav {
+  flex: none;
+}
+.studio .switch {
+  text-align: left;
+}
+.studio .brand {
+  flex: none;
+}
+summary:focus-visible,
+.info:focus-visible,
+.queue:focus-visible,
+#issue-heading:focus-visible {
+  outline: 2px solid #ad390a;
+  outline-offset: 2px;
+}
+.card:focus-visible {
+  outline-offset: -3px;
+}
+.card.selected:focus-visible {
+  outline-color: #ff9869;
+}
+.tabs button:focus-visible {
+  outline-offset: 0;
+}
+.byline,
+.history,
+.room > button:first-child,
+.todayList strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.history,
+.labels,
+.thread,
+article .row {
+  flex-wrap: wrap;
+}
+.modal {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 800px) {
+  .studio header {
+    min-height: 58px;
+  }
+  .studio .switch {
+    font-size: 13px;
+  }
+  .timeline li {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
 }

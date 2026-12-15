@@ -250,6 +250,18 @@ test("negated reports and mixed outcomes", () => {
   ])
     assert.equal(localSignal(s), "report", s);
   assert.equal(localSignal("This is not a regression."), "other");
+  assert.equal(
+    localSignal(
+      "The version-only regression did not reproduce in an isolated CLI sandbox.",
+    ),
+    "evidence",
+  );
+  assert.equal(
+    localSignal(
+      "Regression didn't reproduce here but it is still broken on Windows.",
+    ),
+    "report",
+  );
 });
 test("keep generics and comparisons when stripping HTML", () => {
   assert.equal(clean("before<b>bold</b> after"), "before bold after");

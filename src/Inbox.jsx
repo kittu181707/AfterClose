@@ -92,6 +92,12 @@ const symbols = {
   request: MessageCircleQuestion,
   other: MessageSquare,
 };
+function previewText(item) {
+  const reply = leadReply(item);
+  const text = item.verdict?.citations?.[0]?.quote || reply.quote || reply.body;
+  if (text.length <= 128) return text;
+  return text.slice(0, 125).replace(/\s+\S*$/, "") + "…";
+}
 function Tag({ value }) {
   const Icon = symbols[value] || MessageSquare;
   return (
@@ -105,7 +111,8 @@ function VerdictTag({ item }) {
   if (!assessed(item))
     return (
       <span className="replyLabel">
-        <Tag value={leadReply(item)?.kind || "other"} /> <small>Reply</small>
+        <Tag value={leadReply(item)?.kind || "other"} />{" "}
+        <small>Reply label</small>
       </span>
     );
   const value = item.verdict?.value;
@@ -127,7 +134,7 @@ function Outcome({ item }) {
   if (!assessed(item))
     return (
       <section className="outcome" aria-label="Reply summary">
-        <p>{summary(item)} The label describes a reply.</p>
+        <p>{summary(item)}</p>
       </section>
     );
   const v = item.verdict;
@@ -302,6 +309,7 @@ function Evidence({ item }) {
         </div>
         {copied === "Copy manually" && (
           <textarea
+            aria-label="Evidence brief"
             readOnly
             value={summary}
             onFocus={(e) => e.target.select()}
@@ -496,7 +504,7 @@ function Investigation({ data, item, decide, name, busy, back }) {
   }, [item.id]);
   const latest = item.history[0];
   return (
-    <section className="detail" ref={panel}>
+    <section className="detail" aria-labelledby="issue-heading" ref={panel}>
       <div className="detailWrap">
         <div className="row path">
           <button className="mobileBack" onClick={back}>
@@ -533,7 +541,9 @@ function Investigation({ data, item, decide, name, busy, back }) {
             {item.topics.includes("report") &&
               item.topics.includes("confirmed") && <small>Mixed reports</small>}
           </div>
-          <h2>{item.title}</h2>
+          <h2 tabIndex={-1} id="issue-heading">
+            {item.title}
+          </h2>
           <Outcome item={item} />
           <div className="actions">
             <CopyNote
@@ -759,6 +769,7 @@ function Morning({ data, previous, close, jump }) {
           </button>
           {copied === "Select and copy below" && (
             <textarea
+              aria-label="Morning brief text"
               readOnly
               rows={4}
               value={text}
@@ -822,7 +833,19 @@ export default function Inbox({
   const move = (id) => {
     pick(id);
     zoom(true);
+    if (window.matchMedia("(max-width:800px)").matches)
+      requestAnimationFrame(() =>
+        document
+          .getElementById("issue-heading")
+          ?.focus({ preventScroll: true }),
+      );
   };
+  function back() {
+    zoom(false);
+    requestAnimationFrame(() =>
+      document.getElementById("t" + item?.id)?.focus(),
+    );
+  }
   useEffect(() => {
     function key(e) {
       if (
@@ -832,7 +855,7 @@ export default function Inbox({
         e.metaKey
       )
         return;
-      if (e.key === "Escape") zoom(false);
+      if (e.key === "Escape" && mobile) back();
       if (e.key === "/") {
         zoom(false);
         e.preventDefault();
@@ -851,7 +874,7 @@ export default function Inbox({
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [list, item]);
+  }, [list, item, mobile]);
   return (
     <main className={"inbox " + (mobile && item ? "focused" : "")}>
       <aside>
@@ -879,7 +902,12 @@ export default function Inbox({
             </button>
           </div>
           {info && (
-            <div className="info">
+            <div
+              className="info"
+              role="region"
+              aria-label="Scan coverage and AI results"
+              tabIndex={0}
+            >
               <b>
                 {data.checked} {data.checked === 1 ? "issue" : "issues"} checked{" "}
                 · {data.inspected} {data.inspected === 1 ? "thread" : "threads"}{" "}
@@ -1029,7 +1057,7 @@ export default function Inbox({
             </button>
           )}
         </div>
-        <div className="queue">
+        <div className="queue" aria-label="Investigations" role="region">
           <CatchUp
             data={data}
             visit={priorVisit}
@@ -1058,11 +1086,7 @@ export default function Inbox({
                 <small>{ago(i.latest)}</small>
               </div>
               <h3>{i.title}</h3>
-              <span className="excerpt">
-                {i.verdict?.citations?.[0]?.quote ||
-                  leadReply(i).quote ||
-                  leadReply(i).body}
-              </span>
+              <span className="excerpt">{previewText(i)}</span>
               <div className="meta">
                 <span>#{i.id}</span>
                 <MessageSquare />
@@ -1159,7 +1183,7 @@ export default function Inbox({
             return ok;
           }}
           key={item.id}
-          back={() => zoom(false)}
+          back={back}
         />
       ) : (
         <div className="rest">

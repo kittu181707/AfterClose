@@ -461,7 +461,7 @@ function App() {
         remember(forgetExpired(history, token));
         window.history.replaceState(null, "", location.pathname);
         visit();
-        fail(e.message + " Start a new scan below.");
+        fail(e.message + " Start a new scan.");
         return false;
       }
       if (!quiet)
@@ -547,7 +547,15 @@ function App() {
           <span>AfterClose</span>
         </button>
         {token && data && (
-          <button className="switch" onClick={() => open("rooms")}>
+          <button
+            className="switch"
+            aria-label={
+              "Switch workspace, " +
+              data.repo +
+              (data.focus ? " #" + data.focus : "")
+            }
+            onClick={() => open("rooms")}
+          >
             <Github />
             <span>
               {data.repo}
@@ -620,7 +628,7 @@ function App() {
           visit={visit}
         />
       ) : !data ? (
-        <div className="opening">
+        <div className="opening" role="status">
           {error ? (
             <>
               <p role="alert">{error}</p>

@@ -54,7 +54,7 @@ export function Timeline({ item }) {
         {new Date(e.at).toLocaleDateString("en-US", {
           month: "short",
           day: "numeric",
-          year: "2-digit",
+          year: "numeric",
         })}
       </time>
       <div>

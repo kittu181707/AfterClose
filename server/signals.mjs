@@ -9,7 +9,11 @@ export const categories = [
 export function localSignal(text) {
   const normalized = text
     .replaceAll("’", "'")
-    .replace(/\b(?:is |was )?not (?:a )?regression\b/gi, "");
+    .replace(/\b(?:is |was )?not (?:a )?regression\b/gi, "")
+    .replace(
+      /\bregression (?:did not|didn't) reproduce\b/gi,
+      "retest did not reproduce",
+    );
   let success = false;
   const remaining = normalized.replace(
     /\b(?:no longer (?:see|have|experience|reproduce|encounter)(?: the)?(?: same)?(?: issue| problem| bug| error)?|(?:doesn't|does not) happen(?: to me)? (?:anymore|any more|now)|(?:can't|cannot|can not) (?:reproduce|repro)(?: this| it)? (?:anymore|any more|now)|works (?:great |fine |perfectly )?now)\b/gi,
