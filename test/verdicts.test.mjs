@@ -167,3 +167,15 @@ test("distinguish an assessed unclear outcome from every reply fallback", () => 
     for (const v of [true, false])
       assert.doesNotMatch(gatewayStatus(s, v), new RegExp(s, "i"));
 });
+test("a rejected batch cannot starve the ninth issue", async () => {
+  const data = {
+    threads: Array.from({ length: 9 }, (_, i) => thread(1 + i, "k" + i)),
+  };
+  await assess(data, {}, ok, Infinity, async () => ({ items: [] }));
+  let ids;
+  await assess({ ...data }, data, ok, Infinity, async (batch) => {
+    ids = batch.map((i) => i.id);
+    return { items: [] };
+  });
+  assert.equal(ids[0], 9);
+});

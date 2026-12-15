@@ -2219,3 +2219,14 @@ article.highlight {
     column-gap: 9px;
   }
 }
+.assess {
+  color: #973008;
+  font-weight: 680;
+  padding: 4px 8px;
+  background: #ffece1;
+  border-radius: 7px;
+}
+.coverage .row {
+  flex-wrap: wrap;
+  gap: 4px;
+}

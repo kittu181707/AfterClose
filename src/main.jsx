@@ -1,3 +1,4 @@
+import { gatewayStatus, assessed } from "./verdict";
 import Today from "./Today";
 import { visitSnapshot } from "./visits";
 import { forgetExpired } from "./brief";
@@ -432,6 +433,15 @@ function App() {
             snoozed: "Moved to Later for 24 hours",
           }[params.status],
         );
+      if (action === "assess") {
+        const pending = result.items.filter((i) => !assessed(i)).length;
+        tell(
+          gatewayStatus(result.verdictGateway, true) +
+            " " +
+            pending +
+            " remaining.",
+        );
+      }
       if (action === "refresh" && !result.error)
         tell(
           result.scannedAt === data?.scannedAt
@@ -624,6 +634,8 @@ function App() {
             </div>
           )}
           <Inbox
+            assessMore={() => run("assess")}
+            assessing={busy === "assess"}
             priorVisit={priorVisit.current}
             previous={previous.current}
             key={token}

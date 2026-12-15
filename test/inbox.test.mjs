@@ -337,3 +337,112 @@ test("database archives full verified verdicts once and keeps history through a 
   assert.deepEqual(rows[0].verdict, first);
   assert.equal(rows.length, 2);
 });
+test("Assess more leases the source, skips GitHub, preserves results and scan time and stops at the shared budget", async (t) => {
+  const old = { ...process.env };
+  t.after(() => {
+    process.env = old;
+  });
+  const repo = "dev/batch";
+  const make = async () =>
+    inbox(
+      new Request("http://localhost/", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "create", repo }),
+      }),
+      () => pool,
+      async () => ({
+        repo,
+        scannedAt: new Date().toISOString(),
+        threads: Array.from({ length: 17 }, (_, i) => ({
+          title: "Panel",
+          id: 100 + i,
+          closed: "2026-01-01",
+          reason: "completed",
+          replies: [
+            {
+              id: 50 + i,
+              at: "2026-02-01",
+              body: "Still broken here",
+              key: "id" + i,
+            },
+          ],
+        })),
+      }),
+    );
+  const initial = await (await make()).json();
+  const { token } = initial;
+  const before = calls;
+  const {
+    rows: [{ n }],
+  } = await pool.query(
+    "SELECT coalesce(sum(used),0)::int AS n FROM ac_budgets WHERE bucket LIKE 'ai%'",
+  );
+  process.env.AFTERCLOSE_AI_BATCHES = String(n + 2);
+  process.env.OPENAI_BASE_URL = "https://gateway.invalid";
+  process.env.OPENAI_API_KEY = "fixture";
+  const batches = [];
+  let unblock, notify;
+  const entered = new Promise((r) => (notify = r)),
+    pause = new Promise((r) => (unblock = r));
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    assert.equal(url, "https://gateway.invalid/v1/chat/completions");
+    const input = JSON.parse(JSON.parse(opts.body).messages[1].content);
+    batches.push(input.map((i) => i.id));
+    notify();
+    await pause;
+    const items = input.map((i) => ({
+      id: i.id,
+      reason: "Report",
+      verdict: "still_broken",
+      citations: [{ key: i.replies[0].key, quote: i.replies[0].key + ".q1" }],
+    }));
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify({ items }) } }],
+    });
+  });
+  const first = call("assess", { token });
+  await Promise.race([
+    entered,
+    first.then(() => {
+      throw Error("unexpected early response");
+    }),
+  ]);
+  const conflict = await call("assess", { token });
+  unblock();
+  assert.equal(conflict.code, 409);
+  const one = await first;
+  assert.equal(one.code, 200);
+  assert.equal(
+    one.items.filter((i) => i.verdict.source === "gateway").length,
+    8,
+  );
+  const two = await call("assess", { token });
+  assert.equal(two.nextScan, initial.nextScan);
+  assert.equal(
+    two.items.filter((i) => i.verdict.source === "gateway").length,
+    16,
+  );
+  assert.deepEqual(two.items[0].verdict, one.items[0].verdict);
+  assert.equal(two.items[0].verdictHistory.length, 1);
+  assert.equal(new Set(batches.flat()).size, 16);
+  assert.equal((await call("assess", { token })).verdictGateway, "limited");
+  assert.equal(batches.length, 2);
+  process.env.AFTERCLOSE_AI_BATCHES = String(n + 3);
+  const last = await call("assess", { token });
+  assert.equal(
+    last.items.filter((i) => i.verdict.source === "gateway").length,
+    17,
+  );
+  await call("assess", { token });
+  assert.deepEqual(
+    batches.map((b) => b.length),
+    [8, 8, 1],
+  );
+  assert.equal(calls, before);
+  assert.equal(
+    (await pool.query("SELECT lease FROM ac_sources WHERE repo=$1", [repo]))
+      .rows[0].lease,
+    null,
+  );
+});

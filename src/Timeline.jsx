@@ -1,17 +1,41 @@
 import React, { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
+import { gatewayStatus } from "./verdict";
 import { timeline, coverage } from "./timeline";
 
-export function Coverage({ items, children }) {
-  const c = coverage(items);
+export function Coverage({ items, status, assessMore, assessing, busy }) {
+  const c = coverage(items),
+    left = c.total - c.assessed;
   return (
     <section className="coverage" aria-label="Closure summary">
       <div className="row">
         <strong>
           {c.assessed} of {c.total} assessed
         </strong>
-        {children}
+        {left > 0 && status !== "disabled" && status !== "pending" && (
+          <button
+            className="small assess"
+            onClick={assessMore}
+            disabled={busy}
+            title="Use one AI batch on up to eight stored investigations"
+          >
+            {assessing ? "Assessing…" : "Assess more"} · {left} left
+          </button>
+        )}
       </div>
+      {left > 0 &&
+        [
+          "limited",
+          "disabled",
+          "unavailable",
+          "invalid",
+          "partial",
+          "deferred",
+        ].includes(status) && (
+          <small role="status">
+            {gatewayStatus(status, true)} {left} remaining.
+          </small>
+        )}
       <div className="totals">
         <span className="confirmed">{c.holding} holding</span>
         <span className="report">{c.still_broken} still being reported</span>

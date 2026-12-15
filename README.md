@@ -14,6 +14,8 @@ AfterClose gives maintainers a shared morning inbox for those replies. Netlify A
 
 **Since your last visit** compares the current sample to the one this browser last saw in that workspace. It shows newly observed replies, changed AI verdicts and reviews that returned. The first visit sets a baseline. **Today** reads the last saved scans across this browser’s workspace links without starting a scan. Opening a workspace can refresh it. **Unclaimed** shows the open queue. **Mine** shows active claims matching your last saved display name, ignoring case. Shared names can match more than one person.
 
+**Assess more** checks up to eight remaining investigations using the saved replies, with no new GitHub requests. It uses the same daily AI budget as a scan, skips verified results and leaves the scan time alone. Only one scan or assessment can run on a source at a time.
+
 Use **J** and **K** to navigate the list and **/** to search. The landing illustration supports dragging and respects reduced motion. The application ships with no preloaded reports.
 
 ## Run locally

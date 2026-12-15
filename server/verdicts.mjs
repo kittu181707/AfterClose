@@ -107,6 +107,12 @@ export async function assess(
     ),
   );
   const batch = [];
+  // Give unattempted investigations a turn before retrying rejected responses.
+  items.sort(
+    (a, b) =>
+      (prev.verdicts?.[a.id]?.attemptedAt || 0) -
+      (prev.verdicts?.[b.id]?.attemptedAt || 0),
+  );
   for (const item of items) {
     const prior = prev.verdicts?.[item.id];
     const context = JSON.stringify(
@@ -128,6 +134,7 @@ export async function assess(
       last,
       lastCompleted: prior?.completed ?? prior?.lastCompleted,
       changedAt: prior?.changedAt,
+      attemptedAt: prior?.stamp === item.stamp ? prior.attemptedAt : undefined,
       citations: [],
     };
     if (batch.length < 8) batch.push(inputFor(item));
@@ -145,13 +152,19 @@ export async function assess(
     return;
   }
   try {
+    for (const input of batch) data.verdicts[input.id].attemptedAt = Date.now();
     const { items: rows, pairs } = await run(
       batch,
       Math.max(1, Math.min(18000, deadline - Date.now())),
       prompt,
     );
     if (!Array.isArray(rows)) throw Error();
-    data.pairs.push(...suggestions(batch, pairs));
+    for (const pair of suggestions(batch, pairs)) {
+      if (
+        !data.pairs.some((p) => p.every((s) => pair.some((x) => x.id === s.id)))
+      )
+        data.pairs.push(pair);
+    }
     let accepted = 0;
     for (const input of batch) {
       const matches = rows.filter((r) => r?.id === input.id);

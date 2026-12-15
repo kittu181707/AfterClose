@@ -12,6 +12,46 @@ export async function reserve(pool, name, limit, period = 86400000) {
   );
   return !!rowCount;
 }
+const chargeAI = (pool) =>
+  reserve(pool, "ai", Number(process.env.AFTERCLOSE_AI_BATCHES ?? 50));
+
+// The scan clock belongs to GitHub. An AI-only pass must never postpone a refresh.
+export async function assessMore(pool, repo) {
+  const {
+    rows: [src],
+  } = await pool.query(
+    "UPDATE ac_sources SET lease=now()+interval '60 seconds' WHERE repo=$1 AND snapshot IS NOT NULL AND (lease IS NULL OR lease<now()) RETURNING snapshot, lease::text AS ticket",
+    [repo],
+  );
+  if (!src)
+    throw new Fault(
+      409,
+      "Another scan or assessment is running. Try again shortly.",
+    );
+  try {
+    const prior = src.snapshot;
+    if (groupThreads(prior).every((i) => i.verdict?.source === "gateway"))
+      return;
+    const data = { ...prior };
+    await assess(data, prior, () => chargeAI(pool), Date.now() + 24000);
+    const result = await pool.query(
+      "UPDATE ac_sources SET snapshot=$2,lease=NULL WHERE repo=$1 AND lease=$3::timestamptz",
+      [repo, JSON.stringify(data), src.ticket],
+    );
+    if (!result.rowCount)
+      throw new Fault(409, "The scan changed. Check the latest results.");
+    // A digest can become due even without a new GitHub scan.
+    await pool.query(
+      "UPDATE ac_digests d SET attempted=NULL FROM ac_rooms r WHERE r.repo=$1 AND d.room=r.id",
+      [repo],
+    );
+  } finally {
+    await pool.query(
+      "UPDATE ac_sources SET lease=NULL WHERE repo=$1 AND lease=$2::timestamptz",
+      [repo, src.ticket],
+    );
+  }
+}
 export async function sync(
   pool,
   repo,
@@ -62,8 +102,7 @@ export async function sync(
       undefined,
       deadline - 2500,
     );
-    const charge = () =>
-      reserve(pool, "ai", Number(process.env.AFTERCLOSE_AI_BATCHES ?? 50));
+    const charge = () => chargeAI(pool);
     const previous = src.snapshot || {};
     await Promise.all([
       assess(data, previous, charge, deadline),
@@ -205,6 +244,7 @@ async function operate(pool, body, reader) {
     [id],
   );
   if (action === "refresh") await sync(pool, room.repo, reader);
+  else if (action === "assess") await assessMore(pool, room.repo);
   else if (action === "testDigest") await testDigest(pool, id);
   else if (action === "digest")
     await configure(pool, id, body.destination, room.snapshot);

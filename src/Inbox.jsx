@@ -780,6 +780,8 @@ function Morning({ data, previous, close, jump }) {
   );
 }
 export default function Inbox({
+  assessMore,
+  assessing,
   data,
   name,
   busy,
@@ -923,7 +925,13 @@ export default function Inbox({
               {data.error || "GitHub didn’t return all the requested data."}
             </p>
           )}
-          <Coverage items={data.items} />
+          <Coverage
+            items={data.items}
+            status={data.verdictGateway}
+            assessMore={assessMore}
+            assessing={assessing}
+            busy={busy}
+          />
           <div className="tabs">
             {Object.entries(states).map(([v, title]) => (
               <button
