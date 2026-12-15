@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { getDatabase } from "@netlify/database";
 import { NetlifyDB } from "@netlify/database-dev";
 import { inbox } from "../server/inbox.mjs";
+// Tests always use the local rules, even on a Gateway-enabled build machine.
+delete process.env.OPENAI_API_KEY;
+process.env.AFTERCLOSE_SCANS_PER_HOUR = "8";
 const db = new NetlifyDB();
 let pool;
 before(async () => {
@@ -88,4 +91,18 @@ test("rejects invalid links and caps usage", async () => {
   assert.equal((await call("create", { repo: "abc/.." })).code, 400);
   assert.equal(await reserve(pool, "example", 1), true);
   assert.equal(await reserve(pool, "example", 1), false);
+});
+test("scheduled refresh checks active rooms with a short deadline and retires inactive rooms", async () => {
+  const old = calls;
+  await pool.query("UPDATE ac_sources SET synced=now()-interval '9 hours'");
+  let budget;
+  await scheduled(pool, async (repo, prev, _, deadline) => {
+    budget = deadline - Date.now();
+    return read(repo);
+  });
+  assert.ok(budget > 0 && budget <= 21500);
+  assert.equal(calls, old + 1);
+  await pool.query("UPDATE ac_rooms SET active=now()-interval '31 days'");
+  await scheduled(pool, read);
+  assert.equal((await pool.query("SELECT * FROM ac_rooms")).rowCount, 0);
 });

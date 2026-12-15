@@ -10,7 +10,12 @@ export async function reserve(pool, name, limit, period = 86400000) {
   );
   return !!rowCount;
 }
-export async function sync(pool, repo, reader = scan) {
+export async function sync(
+  pool,
+  repo,
+  reader = scan,
+  deadline = Date.now() + 50000,
+) {
   const {
     rows: [src],
   } = await pool.query(
@@ -43,9 +48,19 @@ export async function sync(pool, repo, reader = scan) {
         429,
         "The hourly scan budget is used up. Previously scanned workspaces are still available.",
       );
-    const data = await reader(repo, src.snapshot || {});
-    await analyze(data, src.snapshot || {}, () =>
-      reserve(pool, "ai", Number(process.env.AFTERCLOSE_AI_BATCHES ?? 24)),
+    const data = await reader(
+      repo,
+      src.snapshot || {},
+      undefined,
+      deadline - 2500,
+    );
+    await analyze(
+      data,
+      src.snapshot || {},
+      () =>
+        reserve(pool, "ai", Number(process.env.AFTERCLOSE_AI_BATCHES ?? 24)),
+      undefined,
+      deadline,
     );
     await pool.query(
       "UPDATE ac_sources SET snapshot=$2,synced=now(),lease=NULL,error=NULL WHERE repo=$1",
@@ -60,10 +75,18 @@ export async function sync(pool, repo, reader = scan) {
       "UPDATE ac_sources SET lease=now()+interval '30 seconds',error=$2 WHERE repo=$1",
       [repo, problem.message],
     );
-    if (!src.snapshot) throw problem;
+    if (problem.status === 404) {
+      // Stop serving cached content when the source is no longer public.
+      await pool.query(
+        "UPDATE ac_sources SET snapshot=NULL,synced=NULL WHERE repo=$1",
+        [repo],
+      );
+    }
+    if (!src.snapshot || problem.status === 404) throw problem;
   }
 }
-export async function scheduled(pool) {
+export async function scheduled(pool, reader = scan) {
+  const deadline = Date.now() + 24000;
   await pool.query(
     "DELETE FROM ac_budgets WHERE created<now()-interval '2 days'",
   );
@@ -82,7 +105,7 @@ export async function scheduled(pool) {
     await pool.query("UPDATE ac_sources SET touched=now() WHERE repo=$1", [
       next.repo,
     ]);
-    await sync(pool, next.repo);
+    await sync(pool, next.repo, reader, deadline);
   }
 }
 async function fetchRoom(pool, id) {
@@ -101,6 +124,8 @@ async function fetchRoom(pool, id) {
 }
 async function view(pool, id) {
   const { snapshot, synced, error } = await fetchRoom(pool, id);
+  if (!snapshot)
+    throw new Fault(404, error || "The source is no longer public.");
   const { rows } = await pool.query(
     "SELECT topic,actor,note,status,stamp,revision,changed,until_at FROM ac_decisions WHERE room=$1 ORDER BY revision DESC",
     [id],
@@ -172,6 +197,8 @@ async function operate(pool, body, reader) {
         "SELECT snapshot FROM ac_sources WHERE repo=$1 FOR UPDATE",
         [room.repo],
       );
+      if (!current.snapshot)
+        throw new Fault(404, "The source is no longer public.");
       const item = groupThreads(current.snapshot).find(
         (x) => x.id === body.topic,
       );

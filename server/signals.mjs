@@ -47,16 +47,18 @@ export function validateResults(batch, rows) {
     }
   return map;
 }
-async function gateway(batch) {
+async function gateway(batch, timeout = 12000) {
   const endpoint = process.env.OPENAI_BASE_URL.replace(/\/$/, "");
-  const res = await fetch(endpoint + "/chat/completions", {
+  // Netlify may inject a host or an OpenAI-compatible versioned base.
+  const versioned = endpoint.endsWith("/v1") ? endpoint : endpoint + "/v1";
+  const res = await fetch(versioned + "/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: "Bearer " + process.env.OPENAI_API_KEY,
     },
     redirect: "error",
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(timeout),
     body: JSON.stringify({
       model: "gpt-4.1-mini",
       temperature: 0,
@@ -86,6 +88,7 @@ export async function analyze(
   run = process.env.OPENAI_API_KEY && process.env.OPENAI_BASE_URL
     ? gateway
     : null,
+  deadline = Infinity,
 ) {
   const known = new Map(
     (prev.threads || []).flatMap((t) =>
@@ -121,9 +124,13 @@ export async function analyze(
     }
   data.gateway = run ? "cached" : "disabled";
   if (run && batch.length) {
-    if (await reserve()) {
+    if (deadline - Date.now() < 4000) data.gateway = "deferred";
+    else if (await reserve()) {
       try {
-        const results = await run(batch);
+        const results = await run(
+          batch,
+          Math.min(12000, Math.max(1, deadline - Date.now())),
+        );
         for (const t of data.threads)
           for (const c of t.replies)
             if (results.has(c.key)) Object.assign(c, results.get(c.key));

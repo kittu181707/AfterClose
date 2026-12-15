@@ -35,7 +35,7 @@ export const clean = (s) =>
     .replace(/\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{10,}/g, "[redacted]")
     .replace(/\s+/g, " ")
     .trim();
-export async function github(path) {
+export async function github(path, timeout = 11000) {
   const token = process.env.AFTERCLOSE_GITHUB_TOKEN;
   let response;
   try {
@@ -45,7 +45,7 @@ export async function github(path) {
         "User-Agent": "AfterClose-review",
         ...(token ? { Authorization: "Bearer " + token } : {}),
       },
-      signal: AbortSignal.timeout(11000),
+      signal: AbortSignal.timeout(timeout),
       redirect: "error",
     });
   } catch {
@@ -71,7 +71,7 @@ export async function github(path) {
 function simplify(i) {
   return {
     id: i.number,
-    title: i.title.slice(0, 180),
+    title: clean(i.title).slice(0, 180) || "Untitled issue",
     reason: i.state_reason || "closed",
     closed: i.closed_at,
     updated: i.updated_at,
@@ -125,7 +125,18 @@ export function thread(repo, i, comments) {
     authors: new Set(replies.map((c) => c.author)).size,
   };
 }
-export async function scan(value, prev = {}, get = github) {
+export async function scan(
+  value,
+  prev = {},
+  reader = github,
+  deadline = Infinity,
+) {
+  const get = (path) => {
+    const remaining = deadline - Date.now();
+    if (remaining < 500)
+      throw new Fault(503, "GitHub scan timed out. Please retry.");
+    return reader(path, Math.min(11000, remaining));
+  };
   const [repo, focus] = parseRepo(value).split("#");
   const q = encodeURIComponent(
     "repo:" + repo + " is:issue is:closed comments:>0",
@@ -175,13 +186,11 @@ export async function scan(value, prev = {}, get = github) {
     }
     try {
       calls++;
+      // Balance the pages so 101 comments yields 50 recent comments, not just one.
+      const page = Math.max(1, Math.ceil(i.count / 100));
+      const size = page === 1 ? 100 : Math.ceil(i.count / page);
       const comments = await get(
-        "/repos/" +
-          repo +
-          "/issues/" +
-          i.id +
-          "/comments?per_page=100&page=" +
-          Math.max(1, Math.ceil(i.count / 100)),
+        `/repos/${repo}/issues/${i.id}/comments?per_page=${size}&page=${page}`,
       );
       threads.push(thread(repo, i, comments));
     } catch (e) {
@@ -191,15 +200,19 @@ export async function scan(value, prev = {}, get = github) {
     }
   }
   // Bound enrichment requests. Reuse unchanged threads so successive runs can go deeper.
-  for (
-    let j = 0;
-    j < pool.length && threads.length < 36 && calls < 12;
-    j += 4
-  ) {
-    if (err?.status === 429) break;
-    await Promise.all(pool.slice(j, j + Math.min(4, 12 - calls)).map(inspect));
+  let j = 0;
+  while (j < pool.length && threads.length < 36 && calls < 12) {
+    if (err?.status === 429 || Date.now() >= deadline) break;
+    const width = Math.min(4, 12 - calls, 36 - threads.length);
+    await Promise.all(pool.slice(j, j + width).map(inspect));
+    j += width;
   }
-  if (failed && failed === calls) throw err;
+  if (pool.length && !calls && !threads.length)
+    throw new Fault(503, "Scan timed out. Please try again.");
+  if (failed && failed === calls)
+    throw err?.status === 404
+      ? new Fault(503, "Comment pages are unavailable.")
+      : err;
   const parents = [
     ...new Set(
       threads.map((t) => t.parent).filter((id) => id && !visited.has(id)),
@@ -221,7 +234,9 @@ export async function scan(value, prev = {}, get = github) {
     scannedAt: new Date().toISOString(),
     checked: search.items.length,
     failed,
-    incomplete: !!search.incomplete_results,
+    incomplete:
+      !!search.incomplete_results ||
+      (j < pool.length && Date.now() >= deadline),
     threads: threads.sort((a, b) => b.updated.localeCompare(a.updated)),
   };
 }

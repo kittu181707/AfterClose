@@ -144,3 +144,91 @@ test("a closed issue link follows a documented duplicate to its parent", async (
   assert.equal(data.threads.length, 2);
   assert.equal(groupThreads(await analyze(data))[0].id, 9);
 });
+test("normalizes Gateway URLs and matches exact excerpts from the response", async (t) => {
+  const saved = { ...process.env };
+  t.after(() => {
+    process.env = saved;
+  });
+  process.env.OPENAI_API_KEY = "test-placeholder";
+  const results = [];
+  t.mock.method(globalThis, "fetch", async (url, req) => {
+    const payload = JSON.parse(req.body);
+    const batch = JSON.parse(payload.messages[1].content);
+    results.push([url, req.headers.Authorization, payload.model, batch.length]);
+    const items = [
+      { key: batch[0].key, kind: "evidence", quote: "Reproduction steps" },
+      { key: batch[1].key, kind: "confirmed", quote: "made up" },
+    ];
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify({ items }) } }],
+    });
+  });
+  for (const url of [
+    "https://gateway.invalid/",
+    "https://gateway.invalid/v1/",
+  ]) {
+    process.env.OPENAI_BASE_URL = url;
+    const result = await analyze(
+      {
+        threads: [
+          thread("app/www", a, [
+            comment(8, "Reproduction steps included"),
+            comment(9, "Still broken"),
+          ]),
+        ],
+      },
+      {},
+      async () => true,
+    );
+    assert.equal(result.gateway, "partial");
+    assert.deepEqual(
+      result.threads[0].replies.map((c) => c.source),
+      ["gateway", "rules"],
+    );
+    assert.deepEqual(results.at(-1), [
+      "https://gateway.invalid/v1/chat/completions",
+      "Bearer test-placeholder",
+      "gpt-4.1-mini",
+      2,
+    ]);
+  }
+});
+test("a near-expired scan skips AI without charging a batch", async () => {
+  const result = await analyze(
+    { threads: [thread("app/www", a, follow)] },
+    {},
+    () => assert.fail(),
+    () => assert.fail(),
+    Date.now() + 1000,
+  );
+  assert.equal(result.gateway, "deferred");
+  assert.equal(result.threads[0].replies[0].source, "rules");
+});
+test("handles a one-comment overflow on a long thread and respects deadlines", async () => {
+  const reader = async (path) => {
+    if (path === "/repos/app/www")
+      return { private: false, full_name: "app/www" };
+    if (path.includes("comments?")) {
+      assert.match(path, /per_page=51&page=2$/);
+      return Array.from({ length: 50 }, (_, i) =>
+        comment(i + 52, "Still broken"),
+      );
+    }
+    return {
+      number: 32,
+      title: "Panel",
+      state: "closed",
+      closed_at: a.closed,
+      updated_at: "2026-12-02",
+      comments: 101,
+      repository_url: "https://api.github.com/repos/app/www",
+    };
+  };
+  const result = await scan("app/www#32", {}, reader);
+  assert.equal(result.threads[0].sampled, true);
+  assert.equal(result.threads[0].replies.length, 24);
+  await assert.rejects(
+    scan("app/www#32", {}, reader, Date.now() - 1),
+    /timed out/,
+  );
+});
