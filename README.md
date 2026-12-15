@@ -4,32 +4,69 @@
 
 **[▶ Watch the demo · 1:49](docs/demo.md)**
 
-**Issue closed. Problem solved?** AfterClose is a shared morning inbox for bug reports on closed GitHub issues.
+**Issue closed. Problem solved?** I built AfterClose to give maintainers a morning inbox for bug reports that keep coming in after a GitHub issue closes.
 
-[Open AfterClose](https://afterclose-app.netlify.app/) · [How to use it](#how-to-use-it) · [Architecture](#architecture) · [Run locally](#run-locally)
+[Open AfterClose](https://afterclose-app.netlify.app/) · [Try the demo issue](#try-the-demo-issue) · [Architecture](#architecture) · [Run locally](#run-locally)
 
 ## The problem
 
-A maintainer closes a bug. Weeks later, someone posts a new reproduction on a duplicate. Another person confirms the fix on macOS but still sees the bug on Windows. Neither thread appears in the open issue queue. To decide whether to reopen the issue, the team has to piece together replies, release dates and past decisions.
+I started the demo with [openai/codex#8445](https://github.com/openai/codex/issues/8445), a report about a VS Code panel going blank. It was closed as a duplicate. A contributor linked to [#8197](https://github.com/openai/codex/issues/8197), which closed in January.
 
-## What we built
+**340 days after that issue closed**, someone attached a screenshot and wrote [“Still happening”](https://github.com/openai/codex/issues/8197#issuecomment-7679762752).
 
-AfterClose finds replies posted after closure, groups related reports and shows the original evidence beside each assessment. A team can claim investigations, leave notes and return to a reviewed issue when new evidence arrives. GitHub access is read-only. You can start without signing in.
+If I only checked open issues, I’d miss both threads. Before stand-up, I’d want to know who retested the extension, what they saw and who could check it next.
 
-![AfterClose home page with an empty field for a repository or closed issue](docs/home.png)
+## What I built
 
-## How to use it
+I group the original issue, linked duplicates and replies posted after closure into one investigation. I can follow a quote back to GitHub, claim the investigation and leave a note for a teammate. If the replies change after I mark it reviewed, it comes back to the inbox.
 
-1. **Scan** a public repository like `owner/repo` or paste a closed issue URL. For a focused first scan, try [openai/codex#34871](https://github.com/openai/codex/issues/34871). The app has no preloaded reports. A scan uses GitHub or a recent shared snapshot. It can return an empty inbox.
-2. **Check the evidence.** The overview counts assessed closures across the scan, including reviewed items. Use **Timeline** to see when reports arrived and **Evidence** to check the original replies. **Verdict history** shows previous assessments. A release date alone cannot establish whether a fix shipped.
-3. **Decide together.** Open **Share** and send the workspace link to a teammate you trust. Claim an investigation, add a note, defer it for 24 hours with **Later** or mark it reviewed. A change in the sampled replies brings a review back. **Copy reopen note** prepares Markdown with citations. You decide whether to post it.
-4. **Come back tomorrow.** Open **Today** for a read-only summary across this browser’s saved workspaces. In a workspace, **Since your last visit** shows new replies, changed verdicts and returning reviews. The first visit sets a baseline. Copy a **Morning brief** with source links and no team notes, or connect a [digest](#morning-digest).
+I kept GitHub access read-only. **Copy reopen note** gives me a Markdown draft with source links. I decide whether to post it.
 
-![A Codex investigation with two linked quotes, review controls and a timeline](docs/investigation.png)
+![AfterClose home page with a field for a public GitHub repository or closed issue](docs/home.png)
 
-*This screenshot uses a saved scan of [#34871](https://github.com/openai/codex/issues/34871) with its Gateway assessment. You can compare the [first quote](https://github.com/openai/codex/issues/34871#issuecomment-7717367585) and [second quote](https://github.com/openai/codex/issues/34871#issuecomment-7427291397) with GitHub. Live results can change.*
+## Try the demo issue
 
-**Unclaimed** filters the open queue. **Mine** matches your last saved display name, ignoring case. Use **J** and **K** to navigate, **/** to search and **Esc** to close a dialog.
+1. Open [AfterClose](https://afterclose-app.netlify.app/), paste the URL below and select **Scan**. No sign-in is required.
+
+   ```text
+   https://github.com/openai/codex/issues/8445
+   ```
+
+2. Look for **#8197** in the investigation opened from **#8445**. Open **Timeline** to see when each issue closed and when the reports arrived. A release date tells me when a version came out. It can’t tell me whether that version included a fix.
+3. Open **Evidence** and compare a highlighted excerpt with the GitHub comment. Select the timestamp beside **Follow-ups** to see how many replies have a verified AI excerpt.
+4. Choose **Morning brief** and **All open follow-ups**. Copy the summary to see what I’d take to stand-up. It includes the source links and leaves out team notes.
+
+![AfterClose showing the Codex duplicate, original issue, quoted reports and timeline](docs/investigation.png)
+
+*When I scanned the duplicate on December 15, AfterClose found 26 replies across two threads and flagged the issue as **Still broken**. I’d retest the extension before reopening it. Results can change as people reply.*
+
+## The next morning
+
+I open **Today** to see what changed across the workspaces saved in this browser. It reads the most recent scans without starting new ones. When I open a workspace, **Since your last visit** shows new replies, changes in verdicts and reviewed issues that came back. The first visit sets the baseline.
+
+- **Unclaimed** shows work the team can pick up. **Mine** matches the display name I last saved. **Later** puts an investigation aside for 24 hours.
+- **Share** gives a teammate the same inbox. Anyone with the link can read notes and change decisions, so I share it only with people I trust.
+- I use **J** and **K** to move between issues, **/** to search and **Esc** to close a dialog.
+
+## How I use Netlify
+
+### Netlify AI Gateway
+
+A reply like “Still happening” matters because of where and when it was posted. I send the issue title, closure reason and cleaned excerpts to `gpt-4.1-mini` through [Netlify AI Gateway](https://docs.netlify.com/build/ai-gateway/overview/). One pass labels individual replies. A second weighs reports of the bug against replies from people who tried the fix.
+
+I require a direct quote for a decisive verdict. The [server checks](server/verdicts.mjs) that each quote occurs in the cited reply and that the reply came after its issue closed. If the check fails, the inbox keeps the reply label. **Unclear** means the model assessed the evidence and couldn’t settle the question.
+
+I show the replies first on a new scan while the AI review runs. **Finish AI review** resumes an interrupted first pass. **Assess more** reviews up to eight more investigations from the saved scan without another GitHub request.
+
+### Netlify Database
+
+I use [Netlify Database](https://docs.netlify.com/build/data-and-storage/netlify-database/) to let teams share a public scan while keeping their decisions in separate workspaces. Postgres stores the replies, verdict history, claims and notes. When someone saves a review, I check both the revision and the set of replies they saw. If either has changed, I ask them to review the update first.
+
+### Netlify Functions
+
+The [inbox function](netlify/functions/inbox.mjs) handles `POST /api/inbox`. I reuse public scans for 20 minutes and use a database lease to keep two scans of the same source from running at once.
+
+The [scheduled function](netlify/functions/refresh.mjs) runs daily at 02:00 UTC (07:30 IST). It refreshes up to three eligible sources with recent workspace activity and checks whether any verdicts changed.
 
 ## Architecture
 
@@ -47,37 +84,36 @@ flowchart TD
   API -->|Test saved webhook| Hook
 ```
 
-## How Netlify powers AfterClose
+<details>
+<summary>How I handle duplicates, scan coverage and retries</summary>
 
-- [Netlify Database](https://docs.netlify.com/build/data-and-storage/netlify-database/) provides Postgres through `@netlify/database`. Check the deploy log for the [migrations](netlify/database/migrations) and verify the project has a database. AfterClose uses the six `ac_` tables. The first migration belongs to the earlier repository history.
-- [Netlify AI Gateway](https://docs.netlify.com/build/ai-gateway/overview/) supplies `OPENAI_BASE_URL` and `OPENAI_API_KEY` to the function when enabled. Leave personal OpenAI overrides unset to use Netlify's managed credentials. The server sends the issue title, closure reason, comment key and cleaned excerpt to `gpt-4.1-mini`. The model selects numbered excerpts. The server resolves each reference only in its own reply and validates the literal text. It accepts only known categories and exact quotes. The exact-match check verifies the quotation. A maintainer still has to assess the conclusion.
-- [Inbox function](netlify/functions/inbox.mjs) handles `POST /api/inbox`. Public scans are shared across workspaces for 20 minutes. A database lease prevents parallel scans of the same source. Separate review histories use transactions, revision numbers and fingerprints of the displayed replies to reject stale edits.
-- [Scheduled function](netlify/functions/refresh.mjs) runs daily at 02:00 UTC (07:30 IST). It cleans up expired data and refreshes up to three eligible sources older than eight hours with workspace activity in the last three days. Opening a stale workspace also requests a refresh. Visible tabs check the database every 30 seconds and pause after two idle minutes.
+I group a duplicate with its original when a contributor explicitly links the two issues in the same repository using a [recognized phrase](server/github.mjs). The model can suggest up to two other pairs in a batch with quotes from each side. Those suggestions never merge investigations.
 
-On the first uncached scan of a new source with AI configured, the inbox opens with rule-based reply labels. The browser then requests AI labels and verdicts for that same snapshot. If interrupted, reopen the workspace or choose **Finish AI review**. Scheduled scans and subsequent refreshes run both steps together.
+A repository scan samples recently updated closed issues. Long threads can be incomplete. Opening a stale workspace requests a refresh. Visible tabs check the database every 30 seconds and pause after two idle minutes. The daily function considers sources older than eight hours with activity in the last three days.
 
-**Assess more** checks up to eight remaining investigations using the saved replies, with no new GitHub requests. It uses the same daily AI budget as a scan, skips verified results and leaves the scan time alone. Only one scan or assessment can run on a source at a time.
+</details>
 
-A duplicate joins its original when a contributor identifies the same-repository issue in a supported phrase. The verdict call can also flag up to two pairs of possible duplicates per batch. Each suggestion needs exact quotes on both sides. Suggestions never combine issues or change a review.
+<details>
+<summary>Set up a Slack or Discord digest</summary>
 
-## Morning digest
+In **Share**, save a [Slack incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) or [Discord channel webhook](https://docs.discord.com/developers/resources/webhook). **Send test message** checks the saved destination. I record a successful test separately from a delivered digest.
 
-Open **Share** and save a [Slack incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) or [Discord channel webhook](https://docs.discord.com/developers/resources/webhook). Select **Send test message** to send a fixed confirmation. The server checks Slack’s `ok` response or waits for Discord to return a message ID. It saves separate timestamps for the last confirmed test and the last delivered digest. Tests are limited to three attempts per workspace in a rolling hour.
+The daily message includes changed verdicts and public issue links. It excludes team notes and comment text. If delivery fails, the job can retry on a later run.
 
-Anyone with the workspace link can manage delivery. The server stores the webhook URL as a secret-bearing text value in Netlify Database. Restrict database access. The inbox API returns the service, failure status and receipt times. Replace the webhook to rotate it.
+Anyone with the workspace link can manage delivery. The server stores the webhook URL in Netlify Database and keeps it out of inbox responses. Restrict database access and replace the webhook if it’s exposed.
 
-The daily job has 24 seconds for cleanup, scans and delivery. It checks up to 30 eligible subscriptions active in the past three days. Only changed Gateway verdicts since the saved baseline are sent, with public issue links. New issues, unavailable assessments, review notes and commenter text are excluded. Redirects are refused. Slack uses plain text and Discord disables mentions. Failed deliveries can retry on a later run and may repeat a partially delivered batch.
+</details>
 
 ## Run locally
 
-Use Node.js 22.14 or newer and npm. On Windows, double-click `start-local.cmd` or run the commands below.
+Use Node.js 22.14 or newer and npm. On Windows, you can also open `start-local.cmd`.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite. The local API starts the Netlify Database emulator on first use, applies SQL migrations and stores its data in `.afterclose/`. GitHub scans require internet access. When Gateway credentials are absent, labels use local rules.
+Open the URL Vite prints. On the first request, the local API starts the Netlify Database emulator, applies the [migrations](netlify/database/migrations) and stores data in `.afterclose/`. GitHub scans need an internet connection. Without Gateway credentials, the inbox uses rule-based reply labels.
 
 ```sh
 npm test
@@ -85,13 +121,14 @@ npm run build
 npm run preview
 ```
 
-Tests use local databases and controlled responses, including invalid model output, concurrent decisions, resurfacing, expiry, scan budgets and the Netlify function handlers. Preview serves the production UI with a local API. The daily schedule runs on Netlify.
+I test quote validation, conflicting edits, returning reviews, expired links, budgets and webhook delivery with local databases and controlled responses. Preview serves the production UI with a local API. The daily schedule runs on Netlify.
 
 ## Deploy on Netlify
 
-Import this repository from GitHub with the repository root as base. The checked-in [Netlify configuration](netlify.toml) runs `npm run build`, publishes `dist` and bundles the functions in `netlify/functions`. A static upload of the build folder alone will have no inbox API.
-
-After deployment, open **Scan details** using the timestamp beside **Follow-ups**. Check the scan time, coverage, GitHub access and Gateway status. **GitHub · Authenticated** means GitHub accepted a token-bearing repository request during that scan. A cached workspace retains the previous scan’s status. To configure a token, use a [fine-grained GitHub personal access token](https://github.com/settings/personal-access-tokens/new) with only public repositories selected and no added permissions. Store it in Netlify as `AFTERCLOSE_GITHUB_TOKEN` for Functions. Rotate it before expiry. To verify live AI, find a reply labeled **AI Gateway · matched excerpt** and compare it with the original. Verify a shared review in a second browser and inspect the scheduled function logs.
+1. Import the repository from GitHub using the repository root. [`netlify.toml`](netlify.toml) builds the app, publishes `dist` and bundles the functions.
+2. Check the deploy log for the database migrations. Enable AI Gateway and let Netlify supply `OPENAI_BASE_URL` and `OPENAI_API_KEY`.
+3. For authenticated GitHub reads, set `AFTERCLOSE_GITHUB_TOKEN` for Functions. I use a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with only public repositories selected and no added permissions.
+4. Run a fresh scan and open **Scan details**. Look for **GitHub · Authenticated** and the AI coverage counts. A reused scan shows the status from the original request.
 
 <details>
 <summary>How to measure the fallback classifier</summary>
