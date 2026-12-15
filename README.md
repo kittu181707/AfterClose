@@ -89,20 +89,6 @@ Import this repository from GitHub with the repository root as base. The checked
 
 After deployment, open **Scan details** using the timestamp beside **Follow-ups**. Check the scan time, coverage, GitHub access and Gateway status. **GitHub · Authenticated** means GitHub accepted a token-bearing repository request during that scan. A cached workspace retains the previous scan’s status. To configure a token, use a [fine-grained GitHub personal access token](https://github.com/settings/personal-access-tokens/new) with only public repositories selected and no added permissions. Store it in Netlify as `AFTERCLOSE_GITHUB_TOKEN` for Functions. Rotate it before expiry. To verify live AI, find a reply labeled **AI Gateway · matched excerpt** and compare it with the original. Verify a shared review in a second browser and inspect the scheduled function logs.
 
-## Limits and privacy
-
-| Server environment variable | Default | Purpose |
-| --- | --- | --- |
-| `AFTERCLOSE_GITHUB_TOKEN` | Unset | Optional read-only token for public GitHub data. Keep it server-side and grant no private access. |
-| `AFTERCLOSE_SCANS_PER_HOUR` | 3 without a token, 24 with one | Site-wide hourly budget for uncached scan attempts, including scheduled scans. |
-| `AFTERCLOSE_AI_BATCHES` | 50 | Site-wide daily batch budget. Use 0 for rules only. |
-
-Each scan can use two independently budgeted Gateway calls. One labels up to 14 replies. The other assesses up to eight changed investigations using up to eight recent replies each, with closure dates and reasons. **Still broken** is reserved for issues marked completed. Other closure reasons use **Still being reported**. **Holding** indicates reported success. **Unclear** covers insufficient or conflicting evidence. A decisive verdict requires a matching quote from after the cited issue closed. Only a verified AI assessment can say **Unclear**. Until then the card, brief and investigation show a reply label such as **Still happening**. Netlify Database caches validated verdicts by reply fingerprint and stores each verified assessment with the source until the source is removed. Existing snapshots start with their last saved verdict. The database cannot reconstruct older assessments. Matched excerpts are reused while their keys stay unchanged. These limits bound requests. Actual Netlify usage also depends on tokens, function execution, database use, traffic and deployment activity.
-
-A repository scan searches up to 100 recently updated closed issues and reads up to 12 new or changed comment pages, plus a limited number of explicit parent links. It reuses unchanged threads. Each thread keeps up to 24 recent nonempty human replies posted after the latest closure. Long threads are sampled. Old activity, unrecognized duplicate wording and comments outside the scan can be missed. A scan also checks up to 120 recent releases. The timeline marks the earliest matching stable release as a sample when coverage does not extend back to closure. Version links require a matching published stable tag after closure and before or at the reply, at least as high as the first comparable stable release after closure. A link establishes timing only. It cannot establish whether a release shipped a fix or whether a mentioned version is affected. Search results and labels can change. Open the source before reopening an issue.
-
-**Treat a workspace link as a shared edit key.** Anyone with it can read notes and make decisions. Display names are self-reported. The token travels in the URL fragment and request body. The database stores its hash. Recent links and display names stay in browser storage. Inactive workspaces expire during scheduled cleanup after 30 days. Keep sensitive information out of notes.
-
 <details>
 <summary>How to measure the fallback classifier</summary>
 
