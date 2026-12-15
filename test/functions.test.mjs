@@ -12,7 +12,7 @@ test("production entrypoints use the configured database and release scheduled c
     process.env.NETLIFY_DB_DRIVER = "server";
     await db.applyMigrations("netlify/database/migrations");
     assert.equal(api.path, "/api/inbox");
-    assert.equal(timer.schedule, "17 * * * *");
+    assert.equal(timer.schedule, "0 2 * * *");
     const pool = getPool();
     const request = () =>
       new Request("https://example.invalid/api/inbox", {

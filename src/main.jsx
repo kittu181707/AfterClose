@@ -9,6 +9,8 @@ import {
   Plus,
   X,
   FolderOpen,
+  Rotate3D,
+  LockKeyhole,
   Link2,
   RefreshCw,
   LoaderCircle,
@@ -55,7 +57,14 @@ async function request(body) {
     );
   return data;
 }
-function Sculpture() {
+function Sculpture({ busy }) {
+  const controller = useRef();
+  const [opened, toggle] = useState(false);
+  const [ready, setReady] = useState(false);
+  const flip = () => toggle((was) => !was);
+  useEffect(() => {
+    controller.current?.change(opened, busy);
+  }, [opened, busy, ready]);
   const ref = useRef();
   useEffect(() => {
     let stop,
@@ -64,7 +73,9 @@ function Sculpture() {
     import("./sculpture")
       .then((m) => {
         if (active) {
-          stop = m.mount(el);
+          controller.current = m.mount(el, flip);
+          stop = controller.current.dispose;
+          setReady(true);
           el.classList.add("ready");
         }
       })
@@ -75,14 +86,16 @@ function Sculpture() {
     };
   }, []);
   return (
-    <div className="art" aria-hidden>
-      <div className="orbit" />
-      <div className="engine" ref={ref}>
-        <div className="reserve">
-          <div>✓</div>
-        </div>
+    <div className="art">
+      <div className="engine" ref={ref} aria-hidden="true">
+        <img className="reserve" src="/inbox.svg" alt="" />
       </div>
-      <i />
+      {ready && (
+        <button className="rotate" onClick={flip} aria-pressed={opened}>
+          <Rotate3D />
+          {opened ? "Close tray" : "Open tray"}
+        </button>
+      )}
     </div>
   );
 }
@@ -101,7 +114,7 @@ function Landing({ open, load, busy, error, history, visit }) {
     <main className="landing">
       <div className="intro">
         <h1>
-          {["Closed.", "Still broken"].map((t, i) => (
+          {["Issues close.", "Replies don’t"].map((t, i) => (
             <span className="cut" key={t}>
               <motion.span
                 initial={{ y: "110%" }}
@@ -113,7 +126,7 @@ function Landing({ open, load, busy, error, history, visit }) {
                 }}
               >
                 {t}
-                {i === 1 && <em>?</em>}
+                {i === 1 && <em>.</em>}
               </motion.span>
             </span>
           ))}
@@ -124,8 +137,8 @@ function Landing({ open, load, busy, error, history, visit }) {
           transition={{ delay: 0.24, duration: 0.55 }}
         >
           <p>
-            Find new bug reports, fresh evidence and confirmed fixes in closed
-            GitHub issues.
+            See what people report after a GitHub issue closes, from recurring
+            bugs to confirmed fixes.
           </p>
           <form
             className="launch"
@@ -137,7 +150,7 @@ function Landing({ open, load, busy, error, history, visit }) {
             <Github />
             <input
               aria-label="Public GitHub repository or issue URL"
-              placeholder="owner/repo or GitHub issue URL"
+              placeholder="owner/repo or issue URL"
               required
               value={input}
               onChange={(e) => type(e.target.value)}
@@ -155,7 +168,7 @@ function Landing({ open, load, busy, error, history, visit }) {
                 </>
               ) : (
                 <>
-                  Scan <ArrowUpRight />
+                  Scan <ArrowRight />
                 </>
               )}
             </button>
@@ -170,7 +183,7 @@ function Landing({ open, load, busy, error, history, visit }) {
             <div role="alert">{error}</div>
           ) : (
             <div className="caption">
-              Public repositories only <i /> Read-only access
+              <LockKeyhole /> Read-only access to public repositories
             </div>
           )}
           {!!history.length && !busy && (
@@ -181,11 +194,11 @@ function Landing({ open, load, busy, error, history, visit }) {
           )}
         </motion.div>
       </div>
-      <Sculpture />
+      <Sculpture busy={busy} />
       <footer>
         <span className="mono">
           <i />
-          AfterClose / Issue triage
+          GitHub issue monitor
         </span>
         <button onClick={() => open("privacy")}>
           Data & privacy <ArrowUpRight />
@@ -359,14 +372,33 @@ function App() {
   }, [token]);
   useEffect(() => {
     if (!token || busy || !data) return;
+    // Keep live edits visible without holding a database awake for abandoned tabs.
+    const idleAfter = 120000;
+    let activity = Date.now();
     const tick = () => {
-      if (!document.hidden) run("read", {}, true);
+      if (!document.hidden && Date.now() - activity < idleAfter)
+        run("read", {}, true);
     };
+    const wake = () => {
+      const idle = Date.now() - activity >= idleAfter;
+      activity = Date.now();
+      if (idle) tick();
+    };
+    const visible = () => {
+      if (!document.hidden) {
+        activity = Date.now();
+        tick();
+      }
+    };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"];
+    for (const event of events)
+      window.addEventListener(event, wake, { passive: true });
     timer.current = setInterval(tick, 30000);
-    document.addEventListener("visibilitychange", tick);
+    document.addEventListener("visibilitychange", visible);
     return () => {
       clearInterval(timer.current);
-      document.removeEventListener("visibilitychange", tick);
+      document.removeEventListener("visibilitychange", visible);
+      for (const event of events) window.removeEventListener(event, wake);
     };
   }, [token, busy, !!data]);
   useEffect(() => {
@@ -390,6 +422,7 @@ function App() {
         </button>
         {token && data && (
           <button className="switch" onClick={() => open("rooms")}>
+            <Github />
             <span>
               {data.repo}
               {data.focus && " #" + data.focus}
@@ -409,7 +442,7 @@ function App() {
           ) : data ? (
             <>
               <button
-                className="icon"
+                className="icon refresh"
                 title="Refresh workspace"
                 aria-label="Refresh workspace"
                 disabled={!!busy}

@@ -1,6 +1,17 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   ArrowUpRight,
+  RotateCcw,
+  Paperclip,
+  CircleCheck,
+  MessageCircleQuestion,
+  Activity,
+  Users,
+  MessagesSquare,
+  GitMerge,
+  Sun,
+  ChevronRight,
+  Layers,
   ArrowLeft,
   Clock3,
   Sunrise,
@@ -10,7 +21,6 @@ import {
   Check,
   ChevronDown,
   Copy,
-  Inbox as Tray,
   History,
   ExternalLink,
   Info,
@@ -65,104 +75,105 @@ const ago = (s) => {
           ? Math.floor(minutes / 1440) + "d"
           : day(s);
 };
+const symbols = {
+  report: RotateCcw,
+  evidence: Paperclip,
+  confirmed: CircleCheck,
+  request: MessageCircleQuestion,
+  other: MessageSquare,
+};
 function Tag({ value }) {
+  const Icon = symbols[value] || MessageSquare;
   return (
     <span className={"tag " + value}>
-      <i />
+      <Icon />
       {types[value]}
     </span>
   );
 }
 function Chart({ item, active, pick }) {
   const [hover, set] = useState(null);
-  const rows = item.threads;
-  const from = Math.min(...rows.map((t) => Date.parse(t.closed))),
-    to = Math.max(
-      Date.parse(item.latest),
-      ...rows.map((t) => Date.parse(t.closed)),
+  const start = Math.min(...item.threads.map((t) => Date.parse(t.closed)));
+  const finish = Date.parse(item.latest);
+  // Group simultaneous responses, retaining every source for keyboard and touch.
+  const labelDate = day(start) === day(finish) ? time : day;
+  const bins = Array.from({ length: 32 }, () => []);
+  for (const reply of item.replies) {
+    const bin = Math.min(
+      bins.length - 1,
+      Math.floor(
+        (bins.length * (Date.parse(reply.at) - start)) /
+          Math.max(1, finish - start),
+      ),
     );
-  const points = item.replies.slice().reverse();
-  const x = (date) =>
-    5 + (90 * (Date.parse(date) - from)) / Math.max(1, to - from);
-  const y = (index) => 42 + index * 52;
-  const height = 58 + 52 * (rows.length - 1);
-  const marker = hover || active;
-  const stacks = {};
+    bins[Math.max(0, bin)].push(reply);
+  }
+  const max = Math.max(...bins.map((b) => b.length), 1);
+  const bucket =
+    hover !== null
+      ? bins[hover]
+      : bins.find((b) => b.some((r) => r.id === active?.id));
+  const marker = bucket?.[0];
   return (
     <div className="chart">
-      <div className="row">
-        <span className="mono">After closure</span>
+      <div className="row chartHeading">
         <span>
-          {points.length} {points.length === 1 ? "reply" : "replies"} shown
+          <Activity />
+          Reply activity
+        </span>
+        <span aria-live="polite">
+          {marker
+            ? bucket.length +
+              " " +
+              (bucket.length === 1 ? "reply" : "replies") +
+              " · " +
+              time(marker.at)
+            : item.replies.length +
+              " " +
+              (item.replies.length === 1 ? "reply" : "replies") +
+              " shown"}
         </span>
       </div>
-      <div className="plot" style={{ height }}>
-        <svg width="100%" height="100%" aria-hidden="true">
-          {rows.map((t, j) => (
-            <g key={t.id}>
-              <line
-                x1={x(t.closed) + "%"}
-                x2="96%"
-                y1={y(j)}
-                y2={y(j)}
-                stroke="#969795"
-                strokeDasharray="3 4"
-              />
-              {j > 0 && (
-                <line
-                  x1={x(t.closed) + "%"}
-                  x2={Math.max(x(rows[0].closed), x(t.closed) + 3) + "%"}
-                  y1={y(j)}
-                  y2={y(0)}
-                  stroke="#bcbfbb"
-                />
-              )}
-              <circle cx={x(t.closed) + "%"} cy={y(j)} r="6" fill="#18191a" />
-            </g>
-          ))}
-        </svg>
-        {rows.map((t, j) => (
-          <a
-            key={t.id}
-            className="label"
-            style={{ left: Math.min(x(t.closed), 80) + "%", top: y(j) - 30 }}
-            href={base(item.repo, t.id)}
-            {...external}
-          >
-            #{t.id}
-          </a>
-        ))}
-        {points.map((c, i) => {
-          const k = c.issue + "-" + Math.floor(x(c.at) / 3);
-          stacks[k] = (stacks[k] || 0) + 1;
+      <div className="plot">
+        {bins.map((bin, i) => {
+          if (!bin.length) return <div className="tick" key={i} />;
+          const label =
+            bin.length +
+            " " +
+            (bin.length === 1 ? "reply" : "replies") +
+            " ending " +
+            time(bin[0].at);
           return (
             <button
-              key={c.id}
-              className={
-                "point " + c.kind + (marker?.id === c.id ? " active" : "")
-              }
-              style={{
-                left: x(c.at) + "%",
-                top:
-                  y(rows.findIndex((t) => t.id === c.issue)) -
-                  ((stacks[k] - 1) % 4) * 8,
-                animationDelay: i * 12 + "ms",
-              }}
-              aria-label={types[c.kind] + " " + time(c.at) + " by " + c.author}
-              onMouseEnter={() => set(c)}
+              key={i}
+              className={"bar " + (bucket === bin ? "highlight" : "")}
+              aria-label={label}
+              onMouseEnter={() => set(i)}
               onMouseLeave={() => set(null)}
-              onFocus={() => set(c)}
+              onFocus={() => set(i)}
               onBlur={() => set(null)}
-              onClick={() => pick(c)}
-            />
+              onClick={() => pick(bin[0])}
+            >
+              <span
+                style={{
+                  height: 24 + (76 * bin.length) / max + "%",
+                  animationDelay: i * 9 + "ms",
+                }}
+              >
+                {Object.keys(types).map((k) => {
+                  const count = bin.filter((c) => c.kind === k).length;
+                  return count ? (
+                    <i key={k} className={k} style={{ flex: count }} />
+                  ) : null;
+                })}
+              </span>
+            </button>
           );
         })}
       </div>
       <div className="row dates">
-        <span>{day(from)}</span>
-        <span>
-          {marker ? types[marker.kind] + " · " + day(marker.at) : day(to)}
-        </span>
+        <span>Closed · {labelDate(start)}</span>
+        <span>{labelDate(finish)}</span>
       </div>
     </div>
   );
@@ -201,56 +212,75 @@ function Evidence({ item }) {
   ].join("\n\n");
   return (
     <>
-      <div className="metrics">
-        <span>
-          <strong>{count}</strong> follow-up{count === 1 ? "" : "s"}
-        </span>
-        <span>
-          <strong>{new Set(item.replies.map((c) => c.author)).size}</strong>{" "}
-          authors shown
-        </span>
-        <span>
-          <strong>{item.threads.length}</strong> thread
-          {item.threads.length === 1 ? "" : "s"}
-        </span>
-        <button
-          className="small"
-          onClick={async () =>
-            notify((await copy(summary)) ? "Copied" : "Copy manually")
-          }
-        >
-          <Copy />
-          {copied || "Copy brief"}
-        </button>
-      </div>
-      {copied === "Copy manually" && (
-        <textarea readOnly value={summary} onFocus={(e) => e.target.select()} />
-      )}
-      <Chart item={item} active={mark} pick={pick} />
-      {item.threads.map((t) => (
-        <div key={t.id} className="thread">
-          <a href={base(item.repo, t.id)} {...external}>
-            #{t.id} · {t.reason.replaceAll("_", " ")} · {day(t.closed)}{" "}
-            <ArrowUpRight />
-          </a>
-          {t.reference && (
-            <a
-              href={base(item.repo, t.id) + "#issuecomment-" + t.reference}
-              {...external}
-            >
-              <GitFork />
-              Linked to #{t.parent}
-            </a>
-          )}
-          {t.sampled && <span>Partial page</span>}
-          {t.stale && <span>Cached</span>}
+      <div className="reportPanel">
+        <div className="metrics">
+          <span>
+            <MessagesSquare />
+            <strong>{count}</strong> follow-up{count === 1 ? "" : "s"}
+          </span>
+          <span>
+            <Users />
+            <strong>
+              {new Set(item.replies.map((c) => c.author)).size}
+            </strong>{" "}
+            {new Set(item.replies.map((c) => c.author)).size === 1
+              ? "author"
+              : "authors"}
+          </span>
+          <span>
+            <GitMerge />
+            <strong>{item.threads.length}</strong> thread
+            {item.threads.length === 1 ? "" : "s"}
+          </span>
+          <button
+            className="small"
+            title={copied || "Copy brief"}
+            aria-label={copied || "Copy brief"}
+            onClick={async () =>
+              notify((await copy(summary)) ? "Copied" : "Copy manually")
+            }
+          >
+            {copied === "Copied" ? <Check /> : <Copy />}
+            {copied || "Copy brief"}
+          </button>
         </div>
-      ))}
+        {copied === "Copy manually" && (
+          <textarea
+            readOnly
+            value={summary}
+            onFocus={(e) => e.target.select()}
+          />
+        )}
+        <Chart item={item} active={mark} pick={pick} />
+      </div>
+      <div className="relatives">
+        {item.threads.map((t) => (
+          <div key={t.id} className="thread">
+            <a href={base(item.repo, t.id)} {...external}>
+              #{t.id} · {t.reason.replaceAll("_", " ")} · {day(t.closed)}{" "}
+              <ArrowUpRight />
+            </a>
+            {t.reference && (
+              <a
+                href={base(item.repo, t.id) + "#issuecomment-" + t.reference}
+                {...external}
+              >
+                <GitFork />
+                Linked to #{t.parent}
+              </a>
+            )}
+            {t.sampled && <span>Partial page</span>}
+            {t.stale && <span>Cached</span>}
+          </div>
+        ))}
+      </div>
       {item.missing && (
         <p>Referenced issue outside this scan. Showing the linked thread.</p>
       )}
       <div className="row evidenceTitle">
-        <h3>Evidence</h3>
+        <h3>
+          Evidence <small>{rows.length}</small>
+        </h3>
         <select
           aria-label="Filter evidence"
           value={filter}
@@ -265,7 +295,7 @@ function Evidence({ item }) {
         </select>
       </div>
       {count > item.replies.length && (
-        <p className="muted">Showing up to 24 recent replies per thread.</p>
+        <p className="muted">Up to 24 recent replies are shown per thread.</p>
       )}
       {rows.map((c) => {
         const ix = c.quote ? c.body.indexOf(c.quote) : -1;
@@ -277,7 +307,19 @@ function Evidence({ item }) {
             onClick={() => select(c)}
           >
             <div className="row">
-              <strong>@{c.author}</strong>
+              <strong className="byline">
+                <span
+                  aria-hidden="true"
+                  style={{
+                    "--hue":
+                      (c.author.charCodeAt(0) * 23 + c.author.length * 29) %
+                      360,
+                  }}
+                >
+                  {c.author.slice(0, 2).toUpperCase()}
+                </span>
+                @{c.author}
+              </strong>
               <a href={href(item.repo, c)} {...external}>
                 #{c.issue} · {day(c.at)} <ArrowUpRight />
               </a>
@@ -339,7 +381,10 @@ function Investigation({ item, decide, name, busy, back }) {
             <ArrowLeft />
             Inbox
           </button>
-          <span className="mono">Investigation / #{item.id}</span>
+          <span className="mono">
+            <Layers />
+            Investigation <ChevronRight /> #{item.id}
+          </span>
           <a className="small" href={base(item.repo, item.id)} {...external}>
             View issue <ExternalLink />
           </a>
@@ -512,6 +557,7 @@ function Morning({ data, previous, close, jump }) {
   return (
     <Modal title="Morning brief" close={close}>
       <div className="row briefHead">
+        <Sun />
         <strong>{data.repo}</strong>
         <select
           aria-label="Brief period"
@@ -630,8 +676,11 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
         return;
       if (e.key === "Escape") zoom(false);
       if (e.key === "/") {
+        zoom(false);
         e.preventDefault();
-        document.querySelector(".search input")?.focus();
+        requestAnimationFrame(() =>
+          document.querySelector(".search input")?.focus(),
+        );
       }
       if (!item || !["j", "k"].includes(e.key)) return;
       const next = list[list.indexOf(item) + (e.key === "j" ? 1 : -1)];
@@ -656,8 +705,18 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
               className="small"
               onClick={() => about(!info)}
             >
+              <span
+                className="syncDot"
+                data-warn={!!(data.error || data.failed || data.incomplete)}
+              />{" "}
+              {busy
+                ? "Syncing"
+                : ago(data.scannedAt) === "Now"
+                  ? "Just now"
+                  : ago(data.scannedAt) === day(data.scannedAt)
+                    ? day(data.scannedAt)
+                    : ago(data.scannedAt) + " ago"}
               <Info />
-              {busy ? "Syncing" : ago(data.scannedAt)}
             </button>
           </div>
           {info && (
@@ -673,8 +732,9 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
               </p>
               <p>
                 AI Gateway · {data.gateway}. Labels without verified AI excerpts
-                use rules. Shared inboxes sync every 30 seconds. Use J and K to
-                move between issues, or / to search.
+                use rules. Active inboxes sync every 30 seconds and pause after
+                two idle minutes. Use J and K to move between issues, or / to
+                search.
               </p>
               <button onClick={() => open("privacy")}>
                 Data & privacy <ArrowUpRight />
@@ -755,6 +815,9 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
                 <small>{ago(i.latest)}</small>
               </div>
               <h3>{i.title}</h3>
+              <span className="excerpt">
+                {i.replies[0].quote || i.replies[0].body}
+              </span>
               <div className="meta">
                 <span>#{i.id}</span>
                 <MessageSquare />
@@ -775,7 +838,7 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
           ))}
           {!item && (
             <div className="empty">
-              <Tray />
+              <img src="/inbox.svg" alt="" />
               <h3>
                 {query || kind
                   ? "No matches"
@@ -790,14 +853,26 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
                     ? "Switch tabs to see other reviews."
                     : "No qualifying replies in the threads checked. Try another public repository or a closed issue."}
               </p>
-              <button className="outline" onClick={() => open("rooms")}>
-                Workspaces
-              </button>
+              {query || kind ? (
+                <button
+                  className="outline"
+                  onClick={() => {
+                    search("");
+                    filter("");
+                  }}
+                >
+                  Clear filters
+                </button>
+              ) : (
+                <button className="outline" onClick={() => open("rooms")}>
+                  Workspaces
+                </button>
+              )}
             </div>
           )}
         </div>
         <div className="queueFoot">
-          <button onClick={() => showBrief(true)}>
+          <button className="briefOpen" onClick={() => showBrief(true)}>
             <Sunrise />
             Morning brief
           </button>
@@ -840,7 +915,14 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
       ) : (
         <div className="rest">
           <img alt="" src="/mark.svg" />
-          Select a follow-up to read its history.
+          <strong>
+            {query || kind ? "No matching evidence" : "You’re caught up here"}
+          </strong>
+          <span>
+            {query || kind
+              ? "Change the search or filter to see more."
+              : "Replies to closed issues will appear here after a scan."}
+          </span>
         </div>
       )}
     </main>

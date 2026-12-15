@@ -7,4 +7,4 @@ export default async () => {
     await closePool();
   }
 };
-export const config = { schedule: "17 * * * *" };
+export const config = { schedule: "0 2 * * *" };
