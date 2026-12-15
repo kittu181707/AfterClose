@@ -26,8 +26,10 @@ import {
   MessagesSquare,
   GitMerge,
   Sun,
-  ChevronRight,
   Layers,
+  Database,
+  Sparkles,
+  Github,
   ArrowLeft,
   Clock3,
   Sunrise,
@@ -142,7 +144,11 @@ function Outcome({ item }) {
     <section className="outcome" aria-label="Closure verdict">
       <div className="row">
         <strong>Did closing it settle the issue?</strong>
-        {v?.source === "gateway" && <small>AI Gateway</small>}
+        {v?.source === "gateway" && (
+          <small className="gatewayCredit">
+            <Sparkles /> Netlify AI Gateway
+          </small>
+        )}
       </div>
       <p>{summary(item)}</p>
       {sources(item).map((c) => (
@@ -341,7 +347,7 @@ function Evidence({ item }) {
       {item.missing && (
         <p>Referenced issue outside this scan. Showing the linked thread.</p>
       )}
-      <div className="row evidenceTitle">
+      <div className="row evidenceTitle" tabIndex={-1}>
         <h3>
           Evidence <small>{rows.length}</small>
         </h3>
@@ -483,6 +489,73 @@ function Related({ data, item }) {
     </section>
   ));
 }
+function ScanDetails({ data, close, privacy }) {
+  const replies = data.items.flatMap((i) => i.replies);
+  const labeled = replies.filter((c) => c.source === "gateway").length;
+  const verdicts = data.items.filter(assessed).length;
+  const recorded = data.items.reduce(
+    (n, i) => n + (i.verdictHistory?.length || 0),
+    0,
+  );
+  return (
+    <Modal title="Scan details" close={close}>
+      <section className="scanSection">
+        <h3>
+          <Github /> GitHub · {data.githubAccess || "Public data"}
+        </h3>
+        <b>
+          {data.checked} {data.checked === 1 ? "issue" : "issues"} checked ·{" "}
+          {data.inspected} {data.inspected === 1 ? "thread" : "threads"} read
+        </b>
+        <p>
+          Scanned {time(data.scannedAt)}. Scans refresh at most every 20
+          minutes. We skip bots and empty replies and sample long threads.
+        </p>
+      </section>
+      <section className="scanSection">
+        <h3>
+          <Sparkles /> Netlify AI Gateway
+        </h3>
+        <b>
+          {verdicts} of {data.items.length} assessed · {labeled} of{" "}
+          {replies.length} replies with a verified AI excerpt
+        </b>
+        <p>
+          {data.items.length ? (
+            <>
+              {gatewayStatus(data.gateway)}{" "}
+              {gatewayStatus(data.verdictGateway, true)}
+            </>
+          ) : (
+            "No replies to assess."
+          )}{" "}
+          Replies without a verified excerpt use rules.
+        </p>
+      </section>
+      <section className="scanSection">
+        <h3>
+          <Database /> Netlify Database
+        </h3>
+        <b>
+          {recorded} saved {recorded === 1 ? "assessment" : "assessments"} for
+          these investigations
+        </b>
+        <p>
+          Reviews stay in this workspace. Active tabs check for team changes
+          every 30 seconds and pause after two idle minutes.
+        </p>
+      </section>
+      <div className="shortcutLine">
+        <kbd>J</kbd>
+        <kbd>K</kbd> Move between issues <kbd>/</kbd> Search
+      </div>
+      <button className="small" onClick={privacy}>
+        Data & privacy <ArrowUpRight />
+      </button>
+    </Modal>
+  );
+}
+
 function Investigation({ data, item, decide, name, busy, back }) {
   const [draft, setDraft] = useState(null),
     [actor, type] = useState(name),
@@ -499,12 +572,60 @@ function Investigation({ data, item, decide, name, busy, back }) {
   const stale =
     draft && (draft.stamp !== item.stamp || draft.revision !== item.revision);
   const panel = useRef();
+  const [section, setSection] = useState(0);
+  function jump(n) {
+    const view = panel.current;
+    const target = view.querySelector(
+      ["#issue-heading", ".timeline", ".evidenceTitle"][n],
+    );
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    setSection(n);
+    view.scrollTo({
+      top:
+        n === 0
+          ? 0
+          : view.scrollTop +
+            target.getBoundingClientRect().top -
+            view.getBoundingClientRect().top -
+            view.querySelector(".path").offsetHeight -
+            14,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
+  }
   useEffect(() => {
-    panel.current.scrollTop = 0;
+    const view = panel.current;
+    view.scrollTop = 0;
+    const path = view.querySelector(".path"),
+      timeline = view.querySelector(".timeline"),
+      evidence = view.querySelector(".evidenceTitle");
+    const track = () => {
+      const top = view.getBoundingClientRect().top + path.offsetHeight + 24;
+      const atEnd =
+        document.activeElement !== timeline &&
+        view.scrollTop > 0 &&
+        view.scrollTop + view.clientHeight >= view.scrollHeight - 2;
+      setSection(
+        evidence.getBoundingClientRect().top <= top || atEnd
+          ? 2
+          : timeline.getBoundingClientRect().top <= top
+            ? 1
+            : 0,
+      );
+    };
+    view.addEventListener("scroll", track, { passive: true });
+    return () => view.removeEventListener("scroll", track);
   }, [item.id]);
   const latest = item.history[0];
   return (
-    <section className="detail" aria-labelledby="issue-heading" ref={panel}>
+    <section
+      className="detail"
+      tabIndex={0}
+      aria-labelledby="issue-heading"
+      ref={panel}
+    >
       <div className="detailWrap">
         <div className="row path">
           <button className="mobileBack" onClick={back}>
@@ -513,10 +634,30 @@ function Investigation({ data, item, decide, name, busy, back }) {
           </button>
           <span className="mono">
             <Layers />
-            Investigation <ChevronRight /> #{item.id}
+            <span>Investigation</span> #{item.id}
           </span>
-          <a className="small" href={base(item.repo, item.id)} {...external}>
-            View issue <ExternalLink />
+          <div
+            className="sectionLinks"
+            role="group"
+            aria-label="Jump to section"
+          >
+            {["Overview", "Timeline", "Evidence"].map((label, n) => (
+              <button
+                key={label}
+                onClick={() => jump(n)}
+                aria-pressed={section === n}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <a
+            className="small issueLink"
+            aria-label={"View GitHub issue #" + item.id}
+            href={base(item.repo, item.id)}
+            {...external}
+          >
+            <span>View issue</span> <ExternalLink />
           </a>
         </div>
         <motion.div
@@ -830,6 +971,14 @@ export default function Inbox({
     [data, state, kind, query, name],
   );
   const item = list.find((i) => i.id === selected) || list[0];
+  // Keep the current investigation in view if a new AI result changes the ranking.
+  useEffect(() => {
+    if (item && selected !== item.id) pick(item.id);
+  }, [item?.id, selected]);
+  useEffect(() => {
+    const scroll = document.querySelector(".queueScroll");
+    if (scroll) scroll.scrollTop = 0;
+  }, [state, kind, query]);
   const move = (id) => {
     pick(id);
     zoom(true);
@@ -859,11 +1008,14 @@ export default function Inbox({
       if (e.key === "/") {
         zoom(false);
         e.preventDefault();
-        requestAnimationFrame(() =>
-          document.querySelector(".search input")?.focus(),
-        );
+        const focusSearch = () =>
+          document.querySelector(".search input")?.focus();
+        if (window.matchMedia("(max-width:800px)").matches)
+          requestAnimationFrame(focusSearch);
+        else focusSearch();
       }
       if (!item || !["j", "k"].includes(e.key)) return;
+      e.preventDefault();
       const next = list[list.indexOf(item) + (e.key === "j" ? 1 : -1)];
       if (next) {
         move(next.id);
@@ -878,271 +1030,242 @@ export default function Inbox({
   return (
     <main className={"inbox " + (mobile && item ? "focused" : "")}>
       <aside>
-        <div className="filters">
-          <div className="row">
-            <h1>Follow-ups</h1>
-            <button
-              aria-label="Scan details"
-              aria-expanded={info}
-              className="small"
-              onClick={() => about(!info)}
-            >
-              <span
-                className="syncDot"
-                data-warn={!!(data.error || data.failed || data.incomplete)}
-              />{" "}
-              {busy
-                ? "Syncing"
-                : ago(data.scannedAt) === "Now"
-                  ? "Just now"
-                  : ago(data.scannedAt) === day(data.scannedAt)
-                    ? day(data.scannedAt)
-                    : ago(data.scannedAt) + " ago"}
-              <Info />
-            </button>
-          </div>
-          {info && (
-            <div
-              className="info"
-              role="region"
-              aria-label="Scan coverage and AI results"
-              tabIndex={0}
-            >
-              <b>
-                {data.checked} {data.checked === 1 ? "issue" : "issues"} checked{" "}
-                · {data.inspected} {data.inspected === 1 ? "thread" : "threads"}{" "}
-                read
-              </b>
-              <p>
-                Scanned {time(data.scannedAt)}. Scans refresh at most every 20
-                minutes. Up to 100 recently updated closed issues are checked.
-                We read a limited set of comment pages, excluding bots and empty
-                replies.
+        <div
+          className="queueScroll"
+          tabIndex={0}
+          role="region"
+          aria-label="Follow-ups and filters"
+        >
+          <div className="filters">
+            <div className="row">
+              <h1>Follow-ups</h1>
+              <button
+                aria-label="Scan details"
+                aria-haspopup="dialog"
+                aria-expanded={info}
+                className="small"
+                onClick={() => about(!info)}
+              >
+                <span
+                  className="syncDot"
+                  data-warn={!!(data.error || data.failed || data.incomplete)}
+                />{" "}
+                {busy
+                  ? "Syncing"
+                  : ago(data.scannedAt) === "Now"
+                    ? "Just now"
+                    : ago(data.scannedAt) === day(data.scannedAt)
+                      ? day(data.scannedAt)
+                      : ago(data.scannedAt) + " ago"}
+                <Info />
+              </button>
+            </div>
+            {info && (
+              <ScanDetails
+                data={data}
+                close={() => about(false)}
+                privacy={() => {
+                  about(false);
+                  open("privacy");
+                }}
+              />
+            )}
+            {(!!data.failed || data.incomplete || data.error) && (
+              <p className="warn">
+                {data.error || "GitHub didn’t return all the requested data."}
               </p>
-              <p>
-                {data.githubAccess && (
+            )}
+            {data.pendingAI && (
+              <div className="aiProgress" role="status">
+                {busy ? (
                   <>
-                    GitHub · {data.githubAccess}
-                    <br />
-                  </>
-                )}
-                <b>Netlify AI Gateway</b>
-                <br />
-                {data.items.length ? (
-                  <>
-                    {gatewayStatus(data.gateway)}{" "}
-                    {gatewayStatus(data.verdictGateway, true)}
+                    <span className="syncDot" /> AI is reviewing the replies.
+                    You can read them now.
                   </>
                 ) : (
-                  "No replies to assess."
-                )}{" "}
-                {
-                  data.items.filter((i) => i.verdict?.source === "gateway")
-                    .length
-                }{" "}
-                of {data.items.length}{" "}
-                {data.items.length === 1 ? "investigation" : "investigations"}{" "}
-                assessed. Labels without verified AI excerpts use rules.
-                Investigations without a verdict show a reply label. Active
-                inboxes sync every 30 seconds and pause after two idle minutes.
-                Use J and K to move between issues, or / to search.
-              </p>
-              <button onClick={() => open("privacy")}>
-                Data & privacy <ArrowUpRight />
-              </button>
-            </div>
-          )}
-          {(!!data.failed || data.incomplete || data.error) && (
-            <p className="warn">
-              {data.error || "GitHub didn’t return all the requested data."}
-            </p>
-          )}
-          {data.pendingAI && (
-            <div className="aiProgress" role="status">
-              {busy ? (
-                <>
-                  <span className="syncDot" /> AI is reviewing the replies. You
-                  can read them now.
-                </>
-              ) : (
-                <button className="small" onClick={finish}>
-                  Finish AI review
-                </button>
-              )}
-            </div>
-          )}
-          <Coverage
-            items={data.items}
-            status={data.verdictGateway}
-            assessMore={assessMore}
-            assessing={assessing}
-            busy={busy}
-          />
-          <div className="tabs">
-            {Object.entries(states).map(([v, title]) => (
-              <button
-                key={v}
-                aria-pressed={state === v}
-                onClick={() => {
-                  choose(v);
-                  pick(null);
-                  filter("");
-                  search("");
-                }}
-              >
-                {title}
-                {v === "open" && (
-                  <b>{data.items.filter((i) => i.state === "open").length}</b>
+                  <button className="small" onClick={finish}>
+                    Finish AI review
+                  </button>
                 )}
-              </button>
-            ))}
-          </div>
-          <div className="row find">
-            <label className="search">
-              <Search />
-              <input
-                aria-label="Search issues"
-                placeholder="Find an issue or author"
-                value={query}
-                onChange={(e) => search(e.target.value)}
-              />
-              {query && (
-                <button aria-label="Clear search" onClick={() => search("")}>
-                  <X />
-                </button>
-              )}
-            </label>
-            <label className={"dropdown " + (kind ? "on" : "")}>
-              <SlidersHorizontal />
-              <select
-                aria-label="Filter by signal"
-                value={kind}
-                onChange={(e) => filter(e.target.value)}
-              >
-                <option value="">All signals</option>
-                {Object.entries(types).map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div
-            className="ownership"
-            aria-label="Assignment filters"
-            role="group"
-          >
-            {Object.entries({ unclaimed: "Unclaimed", mine: "Mine" }).map(
-              ([v, label]) => (
+              </div>
+            )}
+            <Coverage
+              items={data.items}
+              status={data.verdictGateway}
+              assessMore={assessMore}
+              assessing={assessing}
+              busy={busy}
+            />
+            <div className="tabs">
+              {Object.entries(states).map(([v, title]) => (
                 <button
                   key={v}
                   aria-pressed={state === v}
                   onClick={() => {
-                    choose(state === v ? "open" : v);
+                    choose(v);
                     pick(null);
-                  }}
-                >
-                  {label}{" "}
-                  <span>
-                    {data.items.filter((i) => inQueue(i, v, name)).length}
-                  </span>
-                </button>
-              ),
-            )}
-          </div>
-          {kind && (
-            <button className="chip" onClick={() => filter("")}>
-              {types[kind]} <X />
-            </button>
-          )}
-        </div>
-        <div className="queue" aria-label="Investigations" role="region">
-          <CatchUp
-            data={data}
-            visit={priorVisit}
-            jump={(i) => {
-              choose(i.state);
-              filter("");
-              search("");
-              move(i.id);
-              requestAnimationFrame(() =>
-                document
-                  .getElementById("t" + i.id)
-                  ?.scrollIntoView({ block: "nearest" }),
-              );
-            }}
-          />
-          {list.map((i) => (
-            <button
-              id={"t" + i.id}
-              aria-current={item === i ? "true" : undefined}
-              className={"card " + (item === i ? "selected" : "")}
-              key={i.id}
-              onClick={() => move(i.id)}
-            >
-              <div className="row">
-                <VerdictTag item={i} />
-                <small>{ago(i.latest)}</small>
-              </div>
-              <h3>{i.title}</h3>
-              <span className="excerpt">{previewText(i)}</span>
-              <div className="meta">
-                <span>#{i.id}</span>
-                <MessageSquare />
-                {i.replies.length}
-                {i.threads.length > 1 && (
-                  <>
-                    <GitFork />
-                    {i.threads.length}
-                  </>
-                )}
-                {i.returned ? (
-                  <b>New evidence</b>
-                ) : (
-                  i.history[0] && <span>{i.history[0].actor}</span>
-                )}
-              </div>
-            </button>
-          ))}
-          {!item && (
-            <div className="empty">
-              <img src="/inbox.svg" alt="" />
-              <h3>
-                {query || kind
-                  ? "No matches"
-                  : data.items.length
-                    ? "Nothing here"
-                    : "No follow-ups found"}
-              </h3>
-              <p>
-                {query || kind
-                  ? "Try another filter."
-                  : data.items.length
-                    ? state === "mine"
-                      ? name
-                        ? "No active claims for " + name + "."
-                        : "Claim an investigation to save your display name."
-                      : "Switch tabs to see other reviews."
-                    : "No qualifying replies in the threads checked. Try another public repository or a closed issue."}
-              </p>
-              {query || kind ? (
-                <button
-                  className="outline"
-                  onClick={() => {
-                    search("");
                     filter("");
+                    search("");
                   }}
                 >
-                  Clear filters
+                  {title}
+                  {v === "open" && (
+                    <b>{data.items.filter((i) => i.state === "open").length}</b>
+                  )}
                 </button>
-              ) : (
-                <button className="outline" onClick={() => open("rooms")}>
-                  Workspaces
-                </button>
+              ))}
+            </div>
+            <div className="row find">
+              <label className="search">
+                <Search />
+                <input
+                  aria-label="Search issues"
+                  placeholder="Find an issue or author"
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                />
+                {query && (
+                  <button aria-label="Clear search" onClick={() => search("")}>
+                    <X />
+                  </button>
+                )}
+              </label>
+              <label className={"dropdown " + (kind ? "on" : "")}>
+                <SlidersHorizontal />
+                <select
+                  aria-label="Filter by signal"
+                  value={kind}
+                  onChange={(e) => filter(e.target.value)}
+                >
+                  <option value="">All signals</option>
+                  {Object.entries(types).map(([v, l]) => (
+                    <option key={v} value={v}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div
+              className="ownership"
+              aria-label="Assignment filters"
+              role="group"
+            >
+              {Object.entries({ unclaimed: "Unclaimed", mine: "Mine" }).map(
+                ([v, label]) => (
+                  <button
+                    key={v}
+                    aria-pressed={state === v}
+                    onClick={() => {
+                      choose(state === v ? "open" : v);
+                      pick(null);
+                    }}
+                  >
+                    {label}{" "}
+                    <span>
+                      {data.items.filter((i) => inQueue(i, v, name)).length}
+                    </span>
+                  </button>
+                ),
               )}
             </div>
-          )}
+            {kind && (
+              <button className="chip" onClick={() => filter("")}>
+                {types[kind]} <X />
+              </button>
+            )}
+          </div>
+          <div className="queue" aria-label="Investigations" role="region">
+            <CatchUp
+              data={data}
+              visit={priorVisit}
+              jump={(i) => {
+                choose(i.state);
+                filter("");
+                search("");
+                move(i.id);
+                requestAnimationFrame(() =>
+                  document
+                    .getElementById("t" + i.id)
+                    ?.scrollIntoView({ block: "nearest" }),
+                );
+              }}
+            />
+            {list.map((i) => (
+              <button
+                id={"t" + i.id}
+                aria-current={item === i ? "true" : undefined}
+                className={"card " + (item === i ? "selected" : "")}
+                key={i.id}
+                onClick={() => {
+                  if (item === i)
+                    document.querySelector(".detail")?.scrollTo({ top: 0 });
+                  move(i.id);
+                }}
+              >
+                <div className="row">
+                  <VerdictTag item={i} />
+                  <small>{ago(i.latest)}</small>
+                </div>
+                <h3>{i.title}</h3>
+                <span className="excerpt">{previewText(i)}</span>
+                <div className="meta">
+                  <span>#{i.id}</span>
+                  <MessageSquare />
+                  {i.replies.length}
+                  {i.threads.length > 1 && (
+                    <>
+                      <GitFork />
+                      {i.threads.length}
+                    </>
+                  )}
+                  {i.returned ? (
+                    <b>New evidence</b>
+                  ) : (
+                    i.history[0] && <span>{i.history[0].actor}</span>
+                  )}
+                </div>
+              </button>
+            ))}
+            {!item && (
+              <div className="empty">
+                <img src="/inbox.svg" alt="" />
+                <h3>
+                  {query || kind
+                    ? "No matches"
+                    : data.items.length
+                      ? "Nothing here"
+                      : "No follow-ups found"}
+                </h3>
+                <p>
+                  {query || kind
+                    ? "Try another filter."
+                    : data.items.length
+                      ? state === "mine"
+                        ? name
+                          ? "No active claims for " + name + "."
+                          : "Claim an investigation to save your display name."
+                        : "Switch tabs to see other reviews."
+                      : "No qualifying replies in the threads checked. Try another public repository or a closed issue."}
+                </p>
+                {query || kind ? (
+                  <button
+                    className="outline"
+                    onClick={() => {
+                      search("");
+                      filter("");
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                ) : (
+                  <button className="outline" onClick={() => open("rooms")}>
+                    Workspaces
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
         <div className="queueFoot">
           <button className="briefOpen" onClick={() => showBrief(true)}>

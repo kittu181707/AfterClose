@@ -41,6 +41,15 @@ export async function testDigest(pool, id) {
         502,
         "Test delivery failed. Check the saved webhook and try again.",
       );
+    const receipt = await pool.query(
+      "UPDATE ac_digests SET tested_at=now() WHERE room=$1 AND destination=$2",
+      [id, saved.destination],
+    );
+    if (!receipt.rowCount)
+      throw new Fault(
+        409,
+        "The saved webhook changed during the test. Check the current connection.",
+      );
     return;
   }
   throw new Fault(
@@ -64,7 +73,7 @@ export async function configure(pool, id, url, snapshot) {
   if (!provider(url))
     throw new Fault(400, "Use a Slack or Discord incoming webhook URL.");
   await pool.query(
-    "INSERT INTO ac_digests(room,destination,baseline) VALUES($1,$2,$3) ON CONFLICT(room) DO UPDATE SET destination=excluded.destination,baseline=excluded.baseline,failed=false,lease=NULL,attempted=NULL",
+    "INSERT INTO ac_digests(room,destination,baseline) VALUES($1,$2,$3) ON CONFLICT(room) DO UPDATE SET destination=excluded.destination,baseline=excluded.baseline,failed=false,lease=NULL,attempted=NULL,tested_at=NULL,delivered_at=NULL",
     [id, url, JSON.stringify(current(snapshot))],
   );
 }
@@ -107,14 +116,19 @@ export async function sendDigest(url, text, timeout) {
           unfurl_media: false,
         };
   try {
-    const response = await fetch(url, {
+    // Discord can return 204 even when it didn't store the message.
+    const endpoint = service === "Discord" ? url + "?wait=true" : url;
+    const response = await fetch(endpoint, {
       method: "POST",
       redirect: "error",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(timeout),
     });
-    return response.ok;
+    if (!response.ok) return false;
+    if (service === "Slack") return (await response.text()).trim() === "ok";
+    const receipt = await response.json();
+    return typeof receipt?.id === "string" && /^\d+$/.test(receipt.id);
   } catch {
     return false;
   }
@@ -156,12 +170,13 @@ export async function deliver(pool, deadline, send = sendDigest) {
         deadline - Date.now() > 750 &&
         (await send(destination, text, Math.min(3000, deadline - Date.now())));
     await pool.query(
-      "UPDATE ac_digests SET baseline=CASE WHEN $3 THEN $4 ELSE baseline END,failed=NOT $3,lease=CASE WHEN $3 THEN NULL ELSE now()+interval '1 hour' END WHERE room=$1 AND destination=$2 AND lease IS NOT NULL",
+      "UPDATE ac_digests SET baseline=CASE WHEN $3 THEN $4 ELSE baseline END,failed=NOT $3,delivered_at=CASE WHEN $3 AND $5 THEN now() ELSE delivered_at END,lease=CASE WHEN $3 THEN NULL ELSE now()+interval '1 hour' END WHERE room=$1 AND destination=$2 AND lease IS NOT NULL",
       [
         room,
         destination,
         ok,
         JSON.stringify({ ...baseline, ...current(snapshot) }),
+        lines.length > 0,
       ],
     );
   }

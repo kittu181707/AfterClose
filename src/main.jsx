@@ -124,7 +124,7 @@ function Landing({ open, load, busy, error, history, visit }) {
     <main className="landing">
       <div className="intro">
         <h1>
-          {["Issues close.", "Replies don’t"].map((t, i) => (
+          {["Issue closed.", "Problem solved"].map((t, i) => (
             <span className="cut" key={t}>
               <motion.span
                 initial={{ y: "110%" }}
@@ -136,7 +136,7 @@ function Landing({ open, load, busy, error, history, visit }) {
                 }}
               >
                 {t}
-                {i === 1 && <em>.</em>}
+                {i === 1 && <em>?</em>}
               </motion.span>
             </span>
           ))}
@@ -147,8 +147,8 @@ function Landing({ open, load, busy, error, history, visit }) {
           transition={{ delay: 0.24, duration: 0.55 }}
         >
           <p>
-            Find new replies on closed GitHub issues. Check whether the fix held
-            and share the evidence with your team.
+            See which closed GitHub issues still get bug reports. Review the
+            replies with your team and decide what to reopen.
           </p>
           <form
             className="launch"
@@ -160,7 +160,7 @@ function Landing({ open, load, busy, error, history, visit }) {
             <Github />
             <input
               aria-label="Public GitHub repository or issue URL"
-              placeholder="owner/repo or issue URL"
+              placeholder="owner/repo or closed issue URL"
               required
               value={input}
               onChange={(e) => type(e.target.value)}
@@ -238,12 +238,23 @@ function Digest({ digest, busy, saveDigest, error, test }) {
     >
       <h3>Morning digest</h3>
       <p>
-        Send changed verdicts and public issue links to Slack or Discord at
-        07:30 IST. Anyone with the workspace link can manage delivery.
+        The daily job at 07:30 IST sends changed verdicts and public issue links
+        to Slack or Discord. Anyone with the workspace link can manage delivery.
       </p>
       {digest ? (
         <div className="row">
           <strong>{digest.service} connected</strong>
+          {digest.testedAt && (
+            <small>
+              Test confirmed · {new Date(digest.testedAt).toLocaleString()}
+            </small>
+          )}
+          {digest.deliveredAt && (
+            <small>
+              Last digest delivered ·{" "}
+              {new Date(digest.deliveredAt).toLocaleString()}
+            </small>
+          )}
           <button
             className="outline"
             type="button"

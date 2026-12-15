@@ -11,7 +11,10 @@ export default function Modal({ title, close, children }) {
     <dialog
       aria-label={title}
       ref={ref}
-      onCancel={close}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
       onClick={(e) => e.target === ref.current && close()}
     >
       <div className="modal">

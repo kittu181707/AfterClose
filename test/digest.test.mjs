@@ -25,7 +25,8 @@ test("strict webhook paths, no redirects, no mentions", async (t) => {
     calls++;
     assert.equal(opts.redirect, "error");
     const body = JSON.parse(opts.body);
-    if (url === discord) assert.deepEqual(body.allowed_mentions, { parse: [] });
+    if (url === discord + "?wait=true")
+      assert.deepEqual(body.allowed_mentions, { parse: [] });
     else {
       assert.equal(body.blocks[0].text.type, "plain_text");
       assert.equal(body.text, undefined);
@@ -54,4 +55,31 @@ test("only changed validated outcomes with issue links, no titles, user comments
   assert.deepEqual(lines, [
     "#1 · Holding → Still being reported\nhttps://github.com/a/b/issues/1",
   ]);
+});
+test("delivery requires a receipt from the provider, not just HTTP success", async (t) => {
+  const responses = [
+    new Response(null, { status: 204 }),
+    Response.json({}),
+    Response.json({ id: "654321" }),
+    new Response("error"),
+    new Response("ok\n"),
+  ];
+  const destinations = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    destinations.push(url);
+    return responses.shift();
+  });
+  for (const [url, ok] of [
+    [discord, false],
+    [discord, false],
+    [discord, true],
+    [slack, false],
+    [slack, true],
+  ]) {
+    assert.equal(await sendDigest(url, "AfterClose", 1500), ok);
+    assert.equal(
+      destinations.at(-1),
+      url === discord ? url + "?wait=true" : url,
+    );
+  }
 });

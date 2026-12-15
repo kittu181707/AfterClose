@@ -153,6 +153,8 @@ export async function sync(
 }
 export async function scheduled(pool, reader = scan, send) {
   const deadline = Date.now() + 24000;
+  // Leave enough time for a provider receipt after scheduled refreshes.
+  const scanDeadline = deadline - 4500;
   await pool.query(
     "DELETE FROM ac_budgets WHERE created<now()-interval '2 days'",
   );
@@ -166,12 +168,12 @@ export async function scheduled(pool, reader = scan, send) {
     "SELECT repo FROM ac_sources s WHERE synced<now()-interval '8 hours' AND (lease IS NULL OR lease<now()) AND EXISTS(SELECT 1 FROM ac_rooms WHERE repo=s.repo AND active>now()-interval '3 days') ORDER BY touched ASC LIMIT 3",
   );
   for (const next of sources) {
-    if (deadline - Date.now() < 4500) break;
+    if (scanDeadline - Date.now() < 4500) break;
     await pool.query("UPDATE ac_sources SET touched=now() WHERE repo=$1", [
       next.repo,
     ]);
     try {
-      await sync(pool, next.repo, reader, deadline - 1500);
+      await sync(pool, next.repo, reader, scanDeadline);
     } catch (e) {
       if (!(e instanceof Fault)) throw e;
     }
@@ -182,7 +184,7 @@ async function fetchRoom(pool, id) {
   const {
     rows: [data],
   } = await pool.query(
-    "SELECT s.*, CASE WHEN d.room IS NULL THEN NULL ELSE jsonb_build_object('service', CASE WHEN d.destination LIKE 'https://hooks.slack.com/%' THEN 'Slack' ELSE 'Discord' END, 'failed',d.failed) END digest FROM ac_rooms r JOIN ac_sources s ON r.repo=s.repo LEFT JOIN ac_digests d ON d.room=r.id WHERE r.id=$1",
+    "SELECT s.*, CASE WHEN d.room IS NULL THEN NULL ELSE jsonb_build_object('service', CASE WHEN d.destination LIKE 'https://hooks.slack.com/%' THEN 'Slack' ELSE 'Discord' END, 'failed',d.failed,'testedAt',d.tested_at,'deliveredAt',d.delivered_at) END digest FROM ac_rooms r JOIN ac_sources s ON r.repo=s.repo LEFT JOIN ac_digests d ON d.room=r.id WHERE r.id=$1",
     [id],
   );
   if (!data)

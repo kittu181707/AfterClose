@@ -167,6 +167,9 @@ test("save and remove a write-only webhook, post a changed verdict once, tolerat
   await scheduled(pool, read, send);
   await scheduled(pool, read, assert.fail);
   assert.equal(sent, 2);
+  const { digest } = await call("read", { token });
+  assert.ok(Date.parse(digest.deliveredAt));
+  assert.equal(digest.testedAt, null);
   assert.equal(
     (await call("digest", { token, destination: null })).digest,
     null,
@@ -284,13 +287,19 @@ test("webhook tests use only the stored URL and fixed text and enforce three att
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url, opts) => {
     requests.push([url, opts.redirect, JSON.parse(opts.body)]);
-    return new Response(null, { status: requests.length === 1 ? 403 : 204 });
+    return requests.length === 1
+      ? new Response(null, { status: 403 })
+      : Response.json({ id: "1234567890" });
   });
   const results = await Promise.all([send(), send(), send(), send()]);
   assert.deepEqual(results.map((r) => r.code).sort(), [200, 200, 429, 502]);
   assert.equal(requests.length, 3);
+  const confirmed = (await call("read", { token })).digest;
+  assert.ok(Date.parse(confirmed.testedAt));
+  assert.equal(confirmed.deliveredAt, null);
+  assert.doesNotMatch(JSON.stringify(confirmed), /secretValue|1234567890/);
   for (const [url, redirect, body] of requests) {
-    assert.equal(url, destination);
+    assert.equal(url, destination + "?wait=true");
     assert.equal(redirect, "error");
     assert.deepEqual(body.allowed_mentions.parse, []);
     assert.equal(
@@ -299,7 +308,8 @@ test("webhook tests use only the stored URL and fixed text and enforce three att
     );
   }
   assert.doesNotMatch(JSON.stringify(results), /secretValue/);
-  await call("digest", { token, destination });
+  const replaced = await call("digest", { token, destination });
+  assert.equal(replaced.digest.testedAt, null);
   assert.equal((await send()).code, 429);
   await pool.query(
     "UPDATE ac_budgets SET created=now()-interval '61 minutes' WHERE bucket LIKE 'webhook:%'",

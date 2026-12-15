@@ -70,7 +70,11 @@ export function Timeline({ item }) {
     </li>
   );
   return (
-    <section className="timeline" aria-label="Investigation timeline">
+    <section
+      className="timeline"
+      tabIndex={-1}
+      aria-label="Investigation timeline"
+    >
       <div className="row">
         <h3>Timeline</h3>
         {(extra || events.some((e) => e.reason)) && (
