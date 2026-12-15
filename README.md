@@ -1,52 +1,29 @@
-# FlipOrder
+# AfterClose
 
-FlipOrder gives event crews a way to move a check-in desk while guests are still arriving. Rehearse which signs to turn first, see where a guest would get stuck, then hand the working sequence to volunteers one step at a time.
+A maintainer closes a GitHub issue. Weeks later, someone posts a reproduction on a duplicate, someone else reports a regression on the original, and neither thread is in the open queue.
 
-Start with a blank layout, import a floor plan or paste a sign list from a spreadsheet. The app ships without preloaded venues. The signpost on the opening screen is interactive. Drag to rotate it or click an individual panel to flip it.
+AfterClose gives maintainers a shared morning inbox for those replies. It reads public GitHub issues and keeps the team's review history in Netlify Database. You can use it without signing in or granting GitHub write access.
 
-## Try it locally
+## Try a real investigation
 
-Use Node.js 22.14 or later and npm. On Windows, open `start-local.cmd` in the extracted project directory. The first launch installs dependencies. Alternatively, run the following commands from the project root.
+1. Enter a public `owner/repo` or a closed issue URL. For a linked example, try [openai/codex#8445](https://github.com/openai/codex/issues/8445). The result depends on current GitHub data.
+2. Follow the timeline to a reply. Open its timestamp to verify the source. A duplicate joins its original when a contributor identifies the same-repository issue in a supported phrase.
+3. Select **Share**, open the link in another tab and claim the investigation. Add a team note and refresh the other tab. Decisions stay in the workspace.
+4. Mark it reviewed or choose **Later** for 24 hours. A change to the sampled reply set brings it back to the inbox.
+5. On your next visit, open **Morning brief**. Choose the last 24 hours, last seven days, all open follow-ups or the period since the last scan seen on this browser. Copy a short brief with GitHub comment links. Team notes are excluded.
+
+Use **J** and **K** to navigate the list and **/** to search. The landing illustration supports dragging and respects reduced motion. The application ships with no preloaded reports.
+
+## Run locally
+
+Use Node.js 22.14 or newer and npm. On Windows, double-click `start-local.cmd` or run the commands below.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open the local URL shown by Vite. Keep the terminal open. No Netlify login, API key, hosted database or deploy is needed. Local runs use the official `@netlify/database-dev` emulator in the ignored `.fliporder/` directory. Run one server per checkout.
-
-## Plan a changeover
-
-1. Choose **New layout** and name the layout in the top bar. Place the destinations that will remain open. Add signs and choose a current and target next stop for each. A sign can point to another sign. Drag markers or use the arrow keys to move them.
-2. Alternatively, choose **Import**. A PNG, JPG or WebP stays in the browser as a floor plan for manual placement. For CSV, TSV or pasted rows, use three columns in the order `Sign,Current,Target`. Each row defines a sign. Any next stop with no matching sign row becomes a destination. Use consistent spelling and capitalization. Check the inferred destinations and reposition points as needed.
-3. Compare **Current** and **Target**, then choose **Rehearse changes**. Rearrange the order by dragging or using the up and down buttons. **Test order** plays through the changes and stops if a route loops. **Use working order** calculates and replays a connected sequence.
-4. Print the sign sheets or choose **Start crew run** in the full application. Open **Invite crew** and use **Crew view** to test a second tab. The crew sees a schematic with marker coordinates. The uploaded image stays on the original device.
-5. Confirm a change from the crew tab. The coordinator view updates within a polling interval. Either tab can pause the run. Only the coordinator can resume after checking the signs.
-
-Layouts save to the current browser. Export downloads a three-column sign list, which excludes floor plans, marker positions, unused destinations and rehearsal order. Clear a draft from **My layouts** when finished.
-
-## What Netlify does
-
-The work tool is the shared checklist. Netlify Database holds the authoritative plan, next sign, revision and history. A browser cannot unlock the next sign by advancing its local rehearsal. The function runs on Netlify and the client never receives a database connection string.
-
-| Component                                   | Responsibility                                                                                                                                                                                                |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `shared/planner.mjs` and `shared/venue.mjs` | Validate the graph, follow each route and count viable sequences. Browser and server use the same code.                                                                                                       |
-| `netlify/functions/crew.mjs`                | Handle POST requests to `/api/crew` using `@netlify/database`. The Netlify function configuration limits requests by IP and domain.                                                                           |
-| `server/crew.mjs`                           | Validate the whole sequence at creation. On each write, lock the run, check role and revision, recheck the next sign, and commit the updated row and its event together. Return a fresh snapshot on conflict. |
-| `netlify/database/migrations/`              | Define the Postgres tables, state constraints, expiry index and unique event revisions.                                                                                                                       |
-| `src/live.jsx`                              | Visible runs poll every 5 seconds, then every 30 seconds after 90 seconds of inactivity. Errors retry at 15 seconds. After 30 minutes away, refresh to resume. Hidden and completed runs stop polling.        |
-| `vite.config.mjs`                           | Run the same transaction handler against the local emulator during development and local preview.                                                                                                             |
-
-Editing, comparing orders and rehearsing are local. A shared run starts only after explicit confirmation. The coordinator and volunteer links grant access to anyone possessing them. Use the invite link for volunteers. Share the coordinator URL only with a trusted coordinator. Links are kept in URL fragments and sent in POST bodies. Postgres stores hashes of the link secrets. The creating browser retains recent links in local storage for the Runs menu. Use location labels without personal information. The activity log identifies only the role that took each action. Runs become inaccessible after 24 hours. The next run creation deletes expired data.
-
-## What the planner checks
-
-Each sign points to one next stop before the move and one after it. For every set of flipped signs, the planner follows arrows from every starting point until it reaches a desk, a missing destination or a repeated sign. It memoizes the number of working continuations for each set. A map supports 1–16 open destinations, up to 32 signs and up to 12 changes per rehearsal. For 12 changes the planner checks at most 4,096 sets to count up to 479,001,600 possible orders. Unchanged signs remain in the routes and require no task.
-
-All listed destinations must stay open. The venue drawing is schematic. A connected route describes the signs at a particular step. It cannot verify sight lines, walking distances, an individual guest's movement during a flip, or whether a volunteer physically turned a sign. Confirm the actual direction on site. Pause and reconcile the signs if conditions differ. This tool is for ordinary event wayfinding only.
-
-## Local checks
+Open the URL printed by Vite. The local API starts the Netlify Database emulator on first use, applies SQL migrations and stores its data in `.afterclose/`. GitHub scans require internet access. When Gateway credentials are absent, labels use local rules.
 
 ```sh
 npm test
@@ -54,25 +31,31 @@ npm run build
 npm run preview
 ```
 
-The tests exercise the SQL migration and transactions against an isolated emulator, including competing confirmations, role checks, expiry and invalid requests. A separate brute-force verifier checks the solver against 1,000 generated layouts. Supply another seed with `node test/verify.mjs 42`.
+Tests use local databases and controlled responses, including invalid model output, concurrent decisions, resurfacing, expiry, scan budgets and the Netlify function handlers. Preview serves the production UI with a local API. The hourly schedule runs on Netlify.
 
-To take the planner to a venue without internet, use `npm run offline` and open `offline/FlipOrder.html`. Editing, rehearsals and print sheets work in the standalone file. Shared runs require the full app with its server.
+## Deploy on Netlify
 
-### Verify simultaneous confirmations
+Import this repository from GitHub with the repository root as base. The checked-in [Netlify configuration](netlify.toml) runs `npm run build`, publishes `dist` and bundles the functions in `netlify/functions`. A static upload of the build folder alone will have no inbox API.
 
-The local emulator serializes transactions. To exercise independent connections, supply an isolated loopback PostgreSQL database URL in `FLIPORDER_TEST_URL` (host `127.0.0.1`) and run `node test/concurrency.mjs`. The test creates a disposable schema, locks the run on a third connection, waits for both confirmation sessions to block, then releases the lock. It checks for one success, one conflict, one event and one step of progress. It drops its schema afterward.
+- [Netlify Database](https://docs.netlify.com/build/data-and-storage/netlify-database/) provides Postgres through `@netlify/database`. Check the deploy log for the [migrations](netlify/database/migrations) and verify the project has a database. AfterClose uses the four `ac_` tables. The first migration belongs to the earlier repository history.
+- [Netlify AI Gateway](https://docs.netlify.com/build/ai-gateway/overview/) supplies `OPENAI_BASE_URL` and `OPENAI_API_KEY` to the function when enabled. Leave personal OpenAI overrides unset to use Netlify's managed credentials. The server sends the issue title, closure reason, comment key and cleaned excerpt to `gpt-4.1-mini`. It accepts only known categories and quotes present in the excerpt. The exact-match check verifies the quotation. A maintainer still has to assess the conclusion.
+- [Inbox function](netlify/functions/inbox.mjs) handles `POST /api/inbox`. Public scans are shared across workspaces for 20 minutes. A database lease prevents parallel scans of the same source. Separate review histories use transactions, revision numbers and fingerprints of the displayed replies to reject stale edits.
+- [Scheduled function](netlify/functions/refresh.mjs) runs at minute 17 each hour. It cleans up expired data and refreshes at most one eligible source older than eight hours with workspace activity in the last three days. Opening a stale workspace also requests a refresh. Visible tabs check the database every 30 seconds.
 
-## Frontend credits
+After deployment, open **Scan details** using the clock beside **Follow-ups**. Check the scan time, coverage and Gateway status. To verify live AI, find a reply labeled **AI Gateway · matched excerpt** and compare it with the original. Verify a shared review in a second browser and inspect the scheduled function logs.
 
-CSS 3D transforms and Motion animate the interactive signpost and rehearsal. SVG renders the directions. Lucide supplies icons and the interface uses DM Sans and IBM Plex Mono. Third-party licenses are in [the bundled notices](public/third-party-notices.txt).
+## Limits and privacy
 
-## Final deployment
+| Server environment variable | Default | Purpose |
+| --- | --- | --- |
+| `AFTERCLOSE_GITHUB_TOKEN` | Unset | Optional read-only token for public GitHub data. Keep it server-side and grant no private access. |
+| `AFTERCLOSE_SCANS_PER_HOUR` | 3 without a token, 24 with one | Site-wide hourly budget for uncached scan attempts, including scheduled scans. |
+| `AFTERCLOSE_AI_BATCHES` | 24 | Site-wide daily batch budget. Use 0 for rules only. |
 
-Keep development local and connect the repository to Netlify only when the final build is ready. Connecting a repository or pushing to an already connected production branch can trigger a deploy.
+Each scan requests at most one AI batch of up to 14 excerpts. Matched excerpts are reused while their keys stay unchanged. These limits bound requests. Actual Netlify usage also depends on tokens, function execution, database use, traffic and deployment activity.
 
-1. Run the local checks above. Review the crew workflow in two tabs.
-2. In the intended credit-based Netlify team, import the GitHub repository and select `main`. Keep the project root as the base. The checked-in `netlify.toml` sets the build command, publish directory and functions directory. A static file upload would omit the API.
-3. Netlify detects the Database dependency and applies the migration. Verify the database and function in the deploy log. Never commit credentials or put a database URL in the browser bundle.
-4. On the final URL, repeat the two-tab check, verify a fresh private window can rehearse without login, and confirm a reload restores progress. Check team usage after the test. Keep production unchanged during judging.
+A repository scan searches up to 100 recently updated closed issues and reads up to 12 new or changed comment pages, plus a limited number of explicit parent links. It reuses unchanged threads. Each thread keeps up to 24 recent nonempty human replies posted after the latest closure. Long threads are sampled. Old activity, unrecognized duplicate wording and comments outside the scan can be missed. Search results and labels can change. Open the source before reopening an issue.
 
-See [Netlify Database setup](https://docs.netlify.com/build/data-and-storage/netlify-database/getting-started/), [database usage](https://docs.netlify.com/build/data-and-storage/netlify-database/billing-and-usage/) and [Netlify Unwrapped rules](https://www.netlify.com/unwrapped/rules/).
+**Treat a workspace link as a shared edit key.** Anyone with it can read notes and make decisions. Display names are self-reported. The token travels in the URL fragment and request body. The database stores its hash. Recent links and display names stay in browser storage. Inactive workspaces expire during scheduled cleanup after 30 days. Keep sensitive information out of notes.
+
+[Third-party notices](public/third-party-notices.txt)
