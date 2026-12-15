@@ -451,6 +451,12 @@ function App() {
       return true;
     } catch (e) {
       if (id !== version.current) return false;
+      if (action === "finish" && e.status === 409) {
+        tell(
+          "Another reviewer started the assessment. Results will sync here.",
+        );
+        return false;
+      }
       if (token && e.status === 404 && action !== "create") {
         remember(forgetExpired(history, token));
         window.history.replaceState(null, "", location.pathname);
@@ -519,12 +525,18 @@ function App() {
     if (
       token &&
       data &&
+      !data.pendingAI &&
       Date.now() > Date.parse(data.nextScan) &&
       !busy &&
       !error
     )
       run("refresh");
   }, [token, data?.nextScan]);
+  // Read-only Today never mounts this workspace flow. Reopening an interrupted
+  // first scan can safely finish it under the same source lease.
+  useEffect(() => {
+    if (token && data?.pendingAI && !busy && !error) run("finish");
+  }, [token, data?.pendingAI]);
   const close = () => open("");
   const home = () => visit();
   return (
@@ -600,7 +612,7 @@ function App() {
                   .replace(/\.git$/, ""),
             );
             if (existing) visit(existing.token);
-            else run("create", { repo });
+            else run("create", { repo, progressive: true });
           }}
           busy={!!busy}
           error={error}
@@ -634,6 +646,7 @@ function App() {
             </div>
           )}
           <Inbox
+            finish={() => run("finish")}
             assessMore={() => run("assess")}
             assessing={busy === "assess"}
             priorVisit={priorVisit.current}

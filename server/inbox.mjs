@@ -15,8 +15,16 @@ export async function reserve(pool, name, limit, period = 86400000) {
 const chargeAI = (pool) =>
   reserve(pool, "ai", Number(process.env.AFTERCLOSE_AI_BATCHES ?? 50));
 
+async function runAI(pool, data, previous, deadline, withLabels = true) {
+  const charge = () => chargeAI(pool);
+  await Promise.all([
+    assess(data, previous, charge, deadline),
+    withLabels && analyze(data, previous, charge, undefined, deadline),
+  ]);
+}
+
 // The scan clock belongs to GitHub. An AI-only pass must never postpone a refresh.
-export async function assessMore(pool, repo) {
+export async function assessMore(pool, repo, finish = false) {
   const {
     rows: [src],
   } = await pool.query(
@@ -30,10 +38,15 @@ export async function assessMore(pool, repo) {
     );
   try {
     const prior = src.snapshot;
+    // Several clients may open the same new scan. Only its first finisher spends a batch.
+    if (finish && !prior.pendingAI) return;
+    if (!finish && prior.pendingAI)
+      throw new Fault(409, "Finish the initial assessment first.");
     if (groupThreads(prior).every((i) => i.verdict?.source === "gateway"))
       return;
     const data = { ...prior };
-    await assess(data, prior, () => chargeAI(pool), Date.now() + 24000);
+    delete data.pendingAI;
+    await runAI(pool, data, prior, Date.now() + 24000, finish);
     const result = await pool.query(
       "UPDATE ac_sources SET snapshot=$2,lease=NULL WHERE repo=$1 AND lease=$3::timestamptz",
       [repo, JSON.stringify(data), src.ticket],
@@ -57,6 +70,7 @@ export async function sync(
   repo,
   reader = scan,
   deadline = Date.now() + 50000,
+  progressive = false,
 ) {
   const {
     rows: [src],
@@ -102,12 +116,18 @@ export async function sync(
       undefined,
       deadline - 2500,
     );
-    const charge = () => chargeAI(pool);
-    const previous = src.snapshot || {};
-    await Promise.all([
-      assess(data, previous, charge, deadline),
-      analyze(data, previous, charge, undefined, deadline),
-    ]);
+    if (
+      progressive &&
+      !src.snapshot &&
+      process.env.OPENAI_BASE_URL &&
+      process.env.OPENAI_API_KEY &&
+      data.threads.some((t) => t.replies.length)
+    ) {
+      // Only the interactive first scan can pause here. The scheduler always finishes both stages.
+      await analyze(data, {}, undefined, null);
+      data.pendingAI = true;
+      data.gateway = data.verdictGateway = "pending";
+    } else await runAI(pool, data, src.snapshot || {}, deadline);
     await pool.query(
       "UPDATE ac_sources SET snapshot=$2,synced=now(),lease=NULL,error=NULL WHERE repo=$1",
       [repo, JSON.stringify(data)],
@@ -229,7 +249,7 @@ async function operate(pool, body, reader) {
   const { action, token } = body;
   if (action === "create") {
     const repo = parseRepo(body.repo);
-    await sync(pool, repo, reader);
+    await sync(pool, repo, reader, undefined, body.progressive === true);
     const key = randomBytes(24).toString("base64url"),
       id = hash(key);
     await pool.query("INSERT INTO ac_rooms(id,repo) VALUES($1,$2)", [id, repo]);
@@ -244,6 +264,7 @@ async function operate(pool, body, reader) {
     [id],
   );
   if (action === "refresh") await sync(pool, room.repo, reader);
+  else if (action === "finish") await assessMore(pool, room.repo, true);
   else if (action === "assess") await assessMore(pool, room.repo);
   else if (action === "testDigest") await testDigest(pool, id);
   else if (action === "digest")

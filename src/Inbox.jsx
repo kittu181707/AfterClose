@@ -536,7 +536,10 @@ function Investigation({ data, item, decide, name, busy, back }) {
           <h2>{item.title}</h2>
           <Outcome item={item} />
           <div className="actions">
-            <CopyNote item={item} key={item.stamp} />
+            <CopyNote
+              item={item}
+              key={item.stamp + (item.verdict?.assessedAt || "")}
+            />
             {item.state !== "reviewed" && (
               <button className="black" onClick={() => act("reviewed")}>
                 <Check />
@@ -780,6 +783,7 @@ function Morning({ data, previous, close, jump }) {
   );
 }
 export default function Inbox({
+  finish,
   assessMore,
   assessing,
   data,
@@ -924,6 +928,20 @@ export default function Inbox({
             <p className="warn">
               {data.error || "GitHub didn’t return all the requested data."}
             </p>
+          )}
+          {data.pendingAI && (
+            <div className="aiProgress" role="status">
+              {busy ? (
+                <>
+                  <span className="syncDot" /> AI is reviewing the replies. You
+                  can read them now.
+                </>
+              ) : (
+                <button className="small" onClick={finish}>
+                  Finish AI review
+                </button>
+              )}
+            </div>
           )}
           <Coverage
             items={data.items}

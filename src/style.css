@@ -2230,3 +2230,16 @@ article.highlight {
   flex-wrap: wrap;
   gap: 4px;
 }
+.aiProgress {
+  font-size: 13px;
+  color: #514937;
+  background: #fff3e6;
+  padding: 9px 12px;
+  border-radius: 9px;
+  line-height: 1.45;
+  margin-top: 10px;
+}
+.aiProgress .syncDot {
+  display: inline-block;
+  margin-right: 5px;
+}

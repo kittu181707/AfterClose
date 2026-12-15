@@ -446,3 +446,87 @@ test("Assess more leases the source, skips GitHub, preserves results and scan ti
     null,
   );
 });
+test("interactive first scan serves rule labels before AI, read never spends, finish is idempotent and scheduled refresh does both", async (t) => {
+  const saved = { ...process.env };
+  t.after(() => {
+    process.env = saved;
+  });
+  process.env.AFTERCLOSE_AI_BATCHES = "100";
+  process.env.OPENAI_BASE_URL = "https://gateway.invalid";
+  process.env.OPENAI_API_KEY = "fixture";
+  let ai = 0,
+    reads = 0;
+  const repo = "dev/interactive";
+  const reader = async () => ({
+    repo,
+    scannedAt: new Date().toISOString(),
+    threads: [
+      {
+        id: 1,
+        title: "Panel",
+        reason: "completed",
+        closed: "2026-01-01",
+        replies: [
+          {
+            key: "k" + ++reads,
+            id: 1,
+            body: "Still broken here",
+            at: "2026-01-02",
+          },
+        ],
+      },
+    ],
+  });
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    ai++;
+    const [i] = JSON.parse(JSON.parse(opts.body).messages[1].content);
+    const evidence = { key: "r1", quote: "r1.q1" };
+    const row = i.replies
+      ? {
+          id: 1,
+          verdict: "still_broken",
+          reason: "Reported",
+          citations: [evidence],
+        }
+      : { ...evidence, kind: "report" };
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify({ items: [row] }) } }],
+    });
+  });
+  const first = await (
+    await inbox(
+      new Request("http://localhost/", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "create", repo, progressive: true }),
+      }),
+      () => pool,
+      reader,
+    )
+  ).json();
+  const { token } = first;
+  assert.equal(first.pendingAI, true);
+  assert.equal(first.items[0].kind, "report");
+  assert.equal(first.items[0].replies[0].source, "rules");
+  assert((await call("read", { token })).pendingAI);
+  assert.equal(ai, 0);
+  const result = await call("finish", { token });
+  assert.equal(result.pendingAI, undefined);
+  assert.equal(result.items[0].verdict.source, "gateway");
+  assert.equal(result.items[0].replies[0].source, "gateway");
+  assert.equal(result.items[0].stamp, first.items[0].stamp);
+  await call("finish", { token });
+  assert.equal(ai, 2);
+  assert.equal(reads, 1);
+  await pool.query(
+    "UPDATE ac_sources SET synced=CASE WHEN repo=$1 THEN now()-interval '9 hours' ELSE now() END",
+    [repo],
+  );
+  await scheduled(pool, reader, assert.fail);
+  assert.equal(ai, 4);
+  assert.equal(reads, 2);
+  const final = await call("read", { token });
+  assert.equal(final.items[0].verdictHistory.length, 2);
+  assert.equal(final.verdictGateway, "ready");
+  assert.equal(final.gateway, "ready");
+});
