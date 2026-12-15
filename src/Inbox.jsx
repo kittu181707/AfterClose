@@ -844,7 +844,9 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
           {info && (
             <div className="info">
               <b>
-                {data.checked} issues checked · {data.inspected} threads read
+                {data.checked} {data.checked === 1 ? "issue" : "issues"} checked{" "}
+                · {data.inspected} {data.inspected === 1 ? "thread" : "threads"}{" "}
+                read
               </b>
               <p>
                 Scanned {time(data.scannedAt)}. Scans refresh at most every 20
@@ -853,17 +855,24 @@ export default function Inbox({ data, name, busy, decide, open, previous }) {
                 replies.
               </p>
               <p>
+                {data.githubAccess && (
+                  <>
+                    GitHub · {data.githubAccess}
+                    <br />
+                  </>
+                )}
                 Netlify AI Gateway · Labels {data.gateway} · Verdicts{" "}
                 {data.verdictGateway || "pending"}.{" "}
                 {
                   data.items.filter((i) => i.verdict?.source === "gateway")
                     .length
                 }{" "}
-                of {data.items.length} investigations assessed. Labels without
-                verified AI excerpts use rules. Verdicts without verified
-                evidence stay unclear. Active inboxes sync every 30 seconds and
-                pause after two idle minutes. Use J and K to move between
-                issues, or / to search.
+                of {data.items.length}{" "}
+                {data.items.length === 1 ? "investigation" : "investigations"}{" "}
+                assessed. Labels without verified AI excerpts use rules.
+                Verdicts without verified evidence stay unclear. Active inboxes
+                sync every 30 seconds and pause after two idle minutes. Use J
+                and K to move between issues, or / to search.
               </p>
               <button onClick={() => open("privacy")}>
                 Data & privacy <ArrowUpRight />

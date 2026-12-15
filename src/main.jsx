@@ -25,7 +25,7 @@ import "@fontsource-variable/dm-sans";
 import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./style.css";
 
-const EXAMPLE = "openai/codex";
+const EXAMPLE = "openai/codex#34871";
 const read = (name, empty) => {
   try {
     return JSON.parse(localStorage.getItem("ac:" + name)) ?? empty;

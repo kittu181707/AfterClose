@@ -6,7 +6,7 @@ AfterClose gives maintainers a shared morning inbox for those replies. Netlify A
 
 ## Try a real investigation
 
-1. Select **Try an example** to scan [openai/codex](https://github.com/openai/codex), or enter a public `owner/repo` or a closed issue URL. For a focused retest, try [openai/codex#34871](https://github.com/openai/codex/issues/34871). The result depends on current GitHub data.
+1. Select **Try an example** to scan [openai/codex#34871](https://github.com/openai/codex/issues/34871), or paste a public repository or closed issue URL. The [follow-up on version 0.177.4](https://github.com/openai/codex/issues/34871#issuecomment-7717367585) describes readable Arabic replies alongside reversed drafts and status text. Results come from live or recently cached GitHub data.
 2. Check the verdict against its linked quotes. **Copy reopen note** prepares Markdown with evidence and source links for your review. AfterClose never posts it. Follow the timeline to a reply. Open its timestamp to verify the source. A duplicate joins its original when a contributor identifies the same-repository issue in a supported phrase.
 3. Select **Share**, open the link in another tab and claim the investigation. Add a team note and refresh the other tab. Decisions stay in the workspace.
 4. Mark it reviewed or choose **Later** for 24 hours. A change to the sampled reply set brings it back to the inbox.
@@ -42,7 +42,7 @@ Import this repository from GitHub with the repository root as base. The checked
 - [Inbox function](netlify/functions/inbox.mjs) handles `POST /api/inbox`. Public scans are shared across workspaces for 20 minutes. A database lease prevents parallel scans of the same source. Separate review histories use transactions, revision numbers and fingerprints of the displayed replies to reject stale edits.
 - [Scheduled function](netlify/functions/refresh.mjs) runs daily at 02:00 UTC (07:30 IST). It cleans up expired data and refreshes up to three eligible sources older than eight hours with workspace activity in the last three days. Opening a stale workspace also requests a refresh. Visible tabs check the database every 30 seconds and pause after two idle minutes.
 
-After deployment, open **Scan details** using the clock beside **Follow-ups**. Check the scan time, coverage and Gateway status. To verify live AI, find a reply labeled **AI Gateway · matched excerpt** and compare it with the original. Verify a shared review in a second browser and inspect the scheduled function logs.
+After deployment, open **Scan details** using the clock beside **Follow-ups**. Check the scan time, coverage, GitHub access and Gateway status. **GitHub · Authenticated** means GitHub accepted a token-bearing repository request during that scan. A cached workspace retains the previous scan’s status. To configure a token, use a [fine-grained GitHub personal access token](https://github.com/settings/personal-access-tokens/new) with only public repositories selected and no added permissions. Store it in Netlify as `AFTERCLOSE_GITHUB_TOKEN` for Functions. Rotate it before expiry. To verify live AI, find a reply labeled **AI Gateway · matched excerpt** and compare it with the original. Verify a shared review in a second browser and inspect the scheduled function logs.
 
 ## Morning digest and possible duplicates
 

@@ -43,7 +43,7 @@ export const clean = (s) =>
     .replace(/\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{10,}/g, "[redacted]")
     .replace(/\s+/g, " ")
     .trim();
-export async function github(path, timeout = 11000) {
+export async function github(path, timeout = 11000, reportAccess) {
   const token = process.env.AFTERCLOSE_GITHUB_TOKEN;
   let response;
   try {
@@ -59,6 +59,11 @@ export async function github(path, timeout = 11000) {
   } catch {
     throw new Fault(503, "GitHub did not respond. Try again shortly.");
   }
+  if (response.status === 401 && token)
+    throw new Fault(
+      503,
+      "GitHub rejected the server token. The site owner needs to renew it.",
+    );
   if ([404, 422].includes(response.status))
     throw new Fault(
       404,
@@ -74,6 +79,8 @@ export async function github(path, timeout = 11000) {
       502,
       "GitHub is unavailable for this request. Try again later.",
     );
+  // Persist only the authentication mode of a successful GitHub response.
+  reportAccess?.(token ? "Authenticated" : "Anonymous");
   return response.json();
 }
 function simplify(i) {
@@ -170,18 +177,21 @@ export async function scan(
   reader = github,
   deadline = Infinity,
 ) {
-  const get = (path) => {
+  const get = (path, reportAccess) => {
     const remaining = deadline - Date.now();
     if (remaining < 500)
       throw new Fault(503, "GitHub scan timed out. Please retry.");
-    return reader(path, Math.min(11000, remaining));
+    return reader(path, Math.min(11000, remaining), reportAccess);
   };
   const [repo, focus] = parseRepo(value).split("#");
   const q = encodeURIComponent(
     "repo:" + repo + " is:issue is:closed comments:>0",
   );
   // Only public repositories are eligible, even with an optional higher-quota token.
-  const meta = await get("/repos/" + repo);
+  let githubAccess;
+  const meta = await get("/repos/" + repo, (mode) => {
+    githubAccess = mode;
+  });
   if (meta.private !== false || meta.full_name.toLowerCase() !== repo)
     throw new Fault(404, "Only public repositories can be reviewed.");
   const releases = Promise.resolve()
@@ -281,6 +291,7 @@ export async function scan(
   return {
     repo,
     focus,
+    githubAccess,
     scannedAt: new Date().toISOString(),
     checked: search.items.length,
     failed,
