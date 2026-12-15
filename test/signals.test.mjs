@@ -232,3 +232,96 @@ test("handles a one-comment overflow on a long thread and respects deadlines", a
     /timed out/,
   );
 });
+
+import { clean } from "../server/github.mjs";
+test("negated reports and mixed outcomes", () => {
+  for (const s of [
+    "I no longer see the same problem",
+    "This doesn't happen to me anymore",
+    "I can't reproduce this anymore",
+    "Thanks, works great now!",
+  ])
+    assert.equal(localSignal(s), "confirmed", s);
+  for (const s of [
+    "Still broken in 2.3",
+    "Same issue here",
+    "Fixed for some, still broken for me",
+    "Works now on Linux, still broken on Mac",
+  ])
+    assert.equal(localSignal(s), "report", s);
+  assert.equal(localSignal("This is not a regression."), "other");
+  assert.equal(
+    localSignal(
+      "The version-only regression did not reproduce in an isolated CLI sandbox.",
+    ),
+    "evidence",
+  );
+  assert.equal(
+    localSignal(
+      "Regression didn't reproduce here but it is still broken on Windows.",
+    ),
+    "report",
+  );
+});
+test("keep generics and comparisons when stripping HTML", () => {
+  assert.equal(clean("before<b>bold</b> after"), "before bold after");
+  assert.equal(
+    clean("<p>Array<string> Map<A> if x < y && y > 1</p><!--ignore-->"),
+    "Array<string> Map<A> if x < y && y > 1",
+  );
+  assert.equal(
+    clean("<details open><summary>Title</summary><br/>text</details>"),
+    "Title text",
+  );
+});
+
+test("quotes cannot bridge redactions or normalized line breaks", () => {
+  const [r] = thread("app/www", a, [
+    comment(3, "Still broken\nwith new build https://example.org/ details"),
+  ]).replies;
+  const check = (quote) =>
+    validateResults([r], [{ key: r.key, kind: "report", quote }]).size;
+  assert.equal(check("Still broken with"), 0);
+  assert.equal(check("[link] details"), 0);
+  assert.equal(check("with new build"), 1);
+  assert.equal(check("Still broken"), 1);
+});
+
+import { completion, excerpts } from "../server/signals.mjs";
+test("numbered excerpts remain literal and resolve only against their own key", async (t) => {
+  const saved = { ...process.env };
+  t.after(() => {
+    process.env = saved;
+  });
+  process.env.OPENAI_BASE_URL = "https://gateway.invalid";
+  process.env.OPENAI_API_KEY = "example";
+  const batch = [
+    { key: "a", body: "First observation. Still broken here." },
+    { key: "b", body: "Second observation." },
+  ];
+  assert.equal(excerpts(batch[0]).q2, "Still broken here.");
+  t.mock.method(globalThis, "fetch", async (_, req) => {
+    const input = JSON.parse(JSON.parse(req.body).messages[1].content);
+    assert.equal(input[0].body["r1.q2"], "Still broken here.");
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              items: [
+                { key: "r1", quote: "r1.q2", kind: "report" },
+                { key: "r2", quote: "r1.q2", kind: "report" },
+              ],
+            }),
+          },
+        },
+      ],
+    });
+  });
+  const result = validateResults(
+    batch,
+    (await completion(batch, 2000, "untrusted")).items,
+  );
+  assert.equal(result.size, 1);
+  assert.equal(result.get("a").quote, "Still broken here.");
+});

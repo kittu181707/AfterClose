@@ -1,3 +1,8 @@
+import {
+  mentionedVersions,
+  stableReleases,
+  versionEvidence,
+} from "./releases.mjs";
 import { createHash } from "node:crypto";
 
 export class Fault extends Error {
@@ -29,13 +34,16 @@ export function parseRepo(value) {
 export const hash = (s) => createHash("sha256").update(s).digest("hex");
 export const clean = (s) =>
   String(s || "")
-    .replace(/<!--[\s\S]*?-->|<[^>\n]+>|!\[[^\]]*\]\([^)]+\)|^>.*$/gm, " ")
+    .replace(
+      /<!--[\s\S]*?-->|(?:<\/|(?<![\w$])<|<(?=[a-z]+(?:\s[^<>]*)?>[^<>]*<\/))(?:a|abbr|b|blockquote|br|code|del|details|div|em|h[1-6]|hr|i|img|ins|kbd|li|ol|p|pre|s|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul)(?:\s+[^<>]*)?\s*\/?>|!\[[^\]]*\]\([^)]+\)|^>.*$/gim,
+      " ",
+    )
     .replace(/https?:\/\/\S+/g, "[link]")
     .replace(/\S+@\S+\.\S+/g, "[email]")
     .replace(/\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{10,}/g, "[redacted]")
     .replace(/\s+/g, " ")
     .trim();
-export async function github(path, timeout = 11000) {
+export async function github(path, timeout = 11000, reportAccess) {
   const token = process.env.AFTERCLOSE_GITHUB_TOKEN;
   let response;
   try {
@@ -51,6 +59,11 @@ export async function github(path, timeout = 11000) {
   } catch {
     throw new Fault(503, "GitHub did not respond. Try again shortly.");
   }
+  if (response.status === 401 && token)
+    throw new Fault(
+      503,
+      "GitHub rejected the server token. The site owner needs to renew it.",
+    );
   if ([404, 422].includes(response.status))
     throw new Fault(
       404,
@@ -64,8 +77,10 @@ export async function github(path, timeout = 11000) {
   if (!response.ok)
     throw new Fault(
       502,
-      "GitHub is unavailable for this request. Try again later.",
+      "GitHub didn’t respond to this request. Try again later.",
     );
+  // Persist only the authentication mode of a successful GitHub response.
+  reportAccess?.(token ? "Authenticated" : "Anonymous");
   return response.json();
 }
 function simplify(i) {
@@ -96,6 +111,33 @@ function reference(repo, i, comments) {
       return { parent: +m[2], reference: c.id };
   }
 }
+// A cleaned excerpt can join words across markup, line breaks or redactions.
+// Keep only offsets of literal spans. Never store the original unredacted body.
+function literalSpans(raw, body) {
+  if (!body || raw.includes(body)) return null;
+  const spans = [];
+  let start = 0;
+  for (const word of body.matchAll(/\S+/g)) {
+    const end = word.index + word[0].length;
+    if (raw.includes(body.slice(start, end))) continue;
+    if (word.index > start) spans.push([start, word.index - 1]);
+    start = raw.includes(word[0]) ? word.index : end + 1;
+  }
+  if (start < body.length) spans.push([start, body.length]);
+  return spans;
+}
+export function exactQuote(reply, quote) {
+  return (
+    typeof quote === "string" &&
+    quote.trim().length >= 6 &&
+    quote.length <= 200 &&
+    (reply.spans
+      ? reply.spans.some(([start, end]) =>
+          reply.body.slice(start, end).includes(quote),
+        )
+      : reply.body.includes(quote))
+  );
+}
 export function thread(repo, i, comments) {
   const replies = comments
     .filter(
@@ -105,12 +147,16 @@ export function thread(repo, i, comments) {
         !/\[bot\]$/i.test(c.user.login),
     )
     .map((c) => {
-      const body = clean(c.body).slice(0, 720);
+      const full = clean(c.body);
+      const versions = mentionedVersions(full);
+      const body = full.slice(0, 720);
       return {
         id: c.id,
         author: c.user.login,
         at: c.created_at,
         body,
+        versions,
+        spans: literalSpans(c.body, body),
         key: hash([c.id, c.updated_at, body].join("|")).slice(0, 20),
       };
     })
@@ -131,20 +177,27 @@ export async function scan(
   reader = github,
   deadline = Infinity,
 ) {
-  const get = (path) => {
+  const get = (path, reportAccess, timeout = 11000) => {
     const remaining = deadline - Date.now();
     if (remaining < 500)
       throw new Fault(503, "GitHub scan timed out. Please retry.");
-    return reader(path, Math.min(11000, remaining));
+    return reader(path, Math.min(timeout, remaining), reportAccess);
   };
   const [repo, focus] = parseRepo(value).split("#");
   const q = encodeURIComponent(
     "repo:" + repo + " is:issue is:closed comments:>0",
   );
   // Only public repositories are eligible, even with an optional higher-quota token.
-  const meta = await get("/repos/" + repo);
+  let githubAccess;
+  const meta = await get("/repos/" + repo, (mode) => {
+    githubAccess = mode;
+  });
   if (meta.private !== false || meta.full_name.toLowerCase() !== repo)
     throw new Fault(404, "Only public repositories can be reviewed.");
+  const releasePath = "/repos/" + repo + "/releases?per_page=30";
+  const releases = Promise.resolve()
+    .then(() => get(releasePath))
+    .catch(() => null);
   const direct = focus
     ? await get("/repos/" + repo + "/issues/" + focus)
     : null;
@@ -177,6 +230,9 @@ export async function scan(
     const original = old.find((x) => x.id === i.id);
     if (
       !original?.stale &&
+      original?.replies.every(
+        (c) => Array.isArray(c.versions) && c.spans !== undefined,
+      ) &&
       original?.updated === i.updated &&
       original.closed === i.closed &&
       original.count === i.count
@@ -211,7 +267,7 @@ export async function scan(
     throw new Fault(503, "Scan timed out. Please try again.");
   if (failed && failed === calls)
     throw err?.status === 404
-      ? new Fault(503, "Comment pages are unavailable.")
+      ? new Fault(503, "GitHub didn’t return the comment pages.")
       : err;
   const parents = [
     ...new Set(
@@ -228,9 +284,50 @@ export async function scan(
       }
     }),
   );
+  let page = await releases,
+    stable = stableReleases(page),
+    complete = Array.isArray(page) && page.length < 30;
+  // A late page failure must not discard already matched versions.
+  const oldest = Math.min(
+    ...threads.filter((t) => t.replies.length).map((t) => Date.parse(t.closed)),
+  );
+  for (
+    let n = 2;
+    n <= 4 && page?.length === 30 && deadline - Date.now() > 12000;
+    n++
+  ) {
+    if (
+      !Number.isFinite(oldest) ||
+      stable.some((r) => Date.parse(r.at) <= oldest)
+    )
+      break;
+    try {
+      page = await get(releasePath + "&page=" + n, undefined, 4000);
+      stable = stableReleases(page)
+        .concat(stable)
+        .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      complete = Array.isArray(page) && page.length < 30;
+    } catch {
+      break;
+    }
+  }
+  for (const t of threads) {
+    const first = stable.find((r) => Date.parse(r.at) > Date.parse(t.closed));
+    t.firstRelease = first
+      ? {
+          ...first,
+          covered:
+            complete ||
+            stable.some((r) => Date.parse(r.at) <= Date.parse(t.closed)),
+        }
+      : null;
+    for (const c of t.replies)
+      c.releases = versionEvidence(stable, t.closed, c);
+  }
   return {
     repo,
     focus,
+    githubAccess,
     scannedAt: new Date().toISOString(),
     checked: search.items.length,
     failed,

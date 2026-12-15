@@ -1,3 +1,7 @@
+import { gatewayStatus, assessed } from "./verdict";
+import Today from "./Today";
+import { visitSnapshot } from "./visits";
+import { forgetExpired } from "./brief";
 import Modal from "./Modal";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -51,7 +55,9 @@ async function request(body) {
     throw Object.assign(
       Error(
         data?.message ||
-          "Could not reach the inbox service. Retry in a moment.",
+          (r.status === 429
+            ? "Too many requests. Wait a minute, then try again."
+            : "Could not reach the inbox service. Retry in a moment."),
       ),
       { status: r.status },
     );
@@ -101,20 +107,24 @@ function Sculpture({ busy }) {
 }
 function Landing({ open, load, busy, error, history, visit }) {
   const [input, type] = useState(""),
-    [slow, wait] = useState(false);
+    [elapsed, wait] = useState(0);
   useEffect(() => {
     if (!busy) {
-      wait(false);
+      wait(0);
       return;
     }
-    const t = setTimeout(() => wait(true), 7000);
-    return () => clearTimeout(t);
+    const begin = Date.now();
+    const t = setInterval(
+      () => wait(Math.floor((Date.now() - begin) / 1000)),
+      1000,
+    );
+    return () => clearInterval(t);
   }, [busy]);
   return (
     <main className="landing">
       <div className="intro">
         <h1>
-          {["Issues close.", "Replies don’t"].map((t, i) => (
+          {["Issue closed.", "Problem solved"].map((t, i) => (
             <span className="cut" key={t}>
               <motion.span
                 initial={{ y: "110%" }}
@@ -126,7 +136,7 @@ function Landing({ open, load, busy, error, history, visit }) {
                 }}
               >
                 {t}
-                {i === 1 && <em>.</em>}
+                {i === 1 && <em>?</em>}
               </motion.span>
             </span>
           ))}
@@ -137,8 +147,8 @@ function Landing({ open, load, busy, error, history, visit }) {
           transition={{ delay: 0.24, duration: 0.55 }}
         >
           <p>
-            See what people report after a GitHub issue closes, from recurring
-            bugs to confirmed fixes.
+            See which closed GitHub issues still get bug reports. Review the
+            replies with your team and decide what to reopen.
           </p>
           <form
             className="launch"
@@ -150,7 +160,7 @@ function Landing({ open, load, busy, error, history, visit }) {
             <Github />
             <input
               aria-label="Public GitHub repository or issue URL"
-              placeholder="owner/repo or issue URL"
+              placeholder="owner/repo or closed issue URL"
               required
               value={input}
               onChange={(e) => type(e.target.value)}
@@ -175,20 +185,21 @@ function Landing({ open, load, busy, error, history, visit }) {
           </form>
           {busy ? (
             <div className="scanning" role="status">
-              {slow
-                ? "Still checking GitHub. The first scan can take a minute."
-                : "Checking closed issues and reading follow-ups…"}
+              <span aria-hidden="true">{elapsed}s · </span>
+              {elapsed < 8
+                ? "Checking for replies after closure…"
+                : "Waiting for scan results. A fresh scan can take up to a minute."}
             </div>
           ) : error ? (
             <div role="alert">{error}</div>
           ) : (
             <div className="caption">
-              <LockKeyhole /> Read-only access to public repositories
+              <LockKeyhole /> Public repositories and closed issues · Read-only
             </div>
           )}
           {!!history.length && !busy && (
             <button className="resume" onClick={() => visit(history[0].token)}>
-              Return to {history[0].name}
+              Resume last workspace
               <ArrowRight />
             </button>
           )}
@@ -205,6 +216,92 @@ function Landing({ open, load, busy, error, history, visit }) {
         </button>
       </footer>
     </main>
+  );
+}
+function Digest({ digest, busy, saveDigest, error, test }) {
+  const [url, setUrl] = useState("");
+  const [message, setMessage] = useState("");
+  async function update(value) {
+    setMessage("");
+    if (await saveDigest(value)) {
+      setUrl("");
+      setMessage(value === null ? "Digest removed" : "Digest saved");
+    }
+  }
+  return (
+    <form
+      className="digest"
+      onSubmit={(e) => {
+        e.preventDefault();
+        update(url.trim());
+      }}
+    >
+      <h3>Morning digest</h3>
+      <p>
+        The daily job at 07:30 IST sends changed verdicts and public issue links
+        to Slack or Discord. Anyone with the workspace link can manage delivery.
+      </p>
+      {digest ? (
+        <div className="row">
+          <strong>{digest.service} connected</strong>
+          {digest.testedAt && (
+            <small>
+              Test confirmed · {new Date(digest.testedAt).toLocaleString()}
+            </small>
+          )}
+          {digest.deliveredAt && (
+            <small>
+              Last digest delivered ·{" "}
+              {new Date(digest.deliveredAt).toLocaleString()}
+            </small>
+          )}
+          <button
+            className="outline"
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setMessage("");
+              if (await test())
+                setMessage("Test message sent to " + digest.service + ".");
+            }}
+          >
+            Send test message
+          </button>
+          <button
+            type="button"
+            className="outline"
+            disabled={busy}
+            onClick={() => update(null)}
+          >
+            Remove
+          </button>
+        </div>
+      ) : (
+        <>
+          <input
+            type="password"
+            aria-label="Webhook URL"
+            placeholder="Slack or Discord webhook URL"
+            autoComplete="off"
+            maxLength={512}
+            required
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <button className="outline" disabled={busy || !url.trim()}>
+            Save digest
+          </button>
+        </>
+      )}
+      {digest?.failed && (
+        <p role="alert">Last delivery failed. Check your webhook.</p>
+      )}
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : (
+        message && <small role="status">{message}</small>
+      )}
+    </form>
   );
 }
 function Share({ token }) {
@@ -250,7 +347,8 @@ function App() {
     const t = setTimeout(() => tell(""), 3000);
     return () => clearTimeout(t);
   }, [toast]);
-  const previous = useRef(null);
+  const previous = useRef(null),
+    priorVisit = useRef(null);
   const version = useRef(0),
     timer = useRef(),
     skip = useRef(null),
@@ -293,28 +391,24 @@ function App() {
       }
       if (action === "create" || (action === "read" && !quiet)) {
         const key = result.token || token;
-        previous.current = history.find((x) => x.token === key)?.lastScan;
+        priorVisit.current = history.find((x) => x.token === key);
+        previous.current = priorVisit.current?.lastScan;
         remember(
           [
             {
               name: result.repo + (result.focus ? " #" + result.focus : ""),
               token: key,
-              lastScan: result.scannedAt,
+              ...visitSnapshot(result, priorVisit.current),
             },
             ...history.filter((x) => x.token !== key),
           ].slice(0, 16),
         );
       }
-      if (action === "refresh" || quiet) {
+      if (action !== "create" && (action !== "read" || quiet)) {
         store((rooms) => {
-          if (
-            !rooms.some(
-              (r) => r.token === token && r.lastScan !== result.scannedAt,
-            )
-          )
-            return rooms;
+          if (!rooms.some((r) => r.token === token)) return rooms;
           const saved = rooms.map((r) =>
-            r.token === token ? { ...r, lastScan: result.scannedAt } : r,
+            r.token === token ? { ...r, ...visitSnapshot(result, r) } : r,
           );
           save("workspaces", saved);
           return saved;
@@ -335,15 +429,37 @@ function App() {
             snoozed: "Moved to Later for 24 hours",
           }[params.status],
         );
+      if (action === "assess") {
+        const pending = result.items.filter((i) => !assessed(i)).length;
+        tell(
+          gatewayStatus(result.verdictGateway, true) +
+            " " +
+            pending +
+            " remaining.",
+        );
+      }
       if (action === "refresh" && !result.error)
         tell(
           result.scannedAt === data?.scannedAt
-            ? "Showing the latest cached scan"
+            ? "Showing the most recent scan"
             : "Scan updated",
         );
       return true;
     } catch (e) {
       if (id !== version.current) return false;
+      if (action === "finish" && e.status === 409) {
+        tell(
+          "Another reviewer started the assessment. Results will sync here.",
+        );
+        return false;
+      }
+      if (token && e.status === 404 && action !== "create") {
+        remember(forgetExpired(history, token));
+        window.history.replaceState(null, "", location.pathname);
+        visit();
+        fail(e.message + " Start a new scan.");
+        return false;
+      }
       if (!quiet)
         fail(
           e.name === "TimeoutError"
@@ -405,12 +521,18 @@ function App() {
     if (
       token &&
       data &&
+      !data.pendingAI &&
       Date.now() > Date.parse(data.nextScan) &&
       !busy &&
       !error
     )
       run("refresh");
   }, [token, data?.nextScan]);
+  // Read-only Today never mounts this workspace flow. Reopening an interrupted
+  // first scan can safely finish it under the same source lease.
+  useEffect(() => {
+    if (token && data?.pendingAI && !busy && !error) run("finish");
+  }, [token, data?.pendingAI]);
   const close = () => open("");
   const home = () => visit();
   return (
@@ -421,7 +543,15 @@ function App() {
           <span>AfterClose</span>
         </button>
         {token && data && (
-          <button className="switch" onClick={() => open("rooms")}>
+          <button
+            className="switch"
+            aria-label={
+              "Switch workspace, " +
+              data.repo +
+              (data.focus ? " #" + data.focus : "")
+            }
+            onClick={() => open("rooms")}
+          >
             <Github />
             <span>
               {data.repo}
@@ -431,9 +561,16 @@ function App() {
           </button>
         )}
         <nav>
+          {history.length > 0 && (!token || data) && (
+            <button className="todayButton" onClick={() => open("today")}>
+              Today
+            </button>
+          )}
           {!token ? (
             <>
-              <button onClick={() => open("how")}>How it works</button>
+              <button className="howButton" onClick={() => open("how")}>
+                How it works
+              </button>
               <button className="outline" onClick={() => open("rooms")}>
                 <FolderOpen />
                 Workspaces
@@ -479,7 +616,7 @@ function App() {
                   .replace(/\.git$/, ""),
             );
             if (existing) visit(existing.token);
-            else run("create", { repo });
+            else run("create", { repo, progressive: true });
           }}
           busy={!!busy}
           error={error}
@@ -487,7 +624,7 @@ function App() {
           visit={visit}
         />
       ) : !data ? (
-        <div className="opening">
+        <div className="opening" role="status">
           {error ? (
             <>
               <p role="alert">{error}</p>
@@ -513,6 +650,10 @@ function App() {
             </div>
           )}
           <Inbox
+            finish={() => run("finish")}
+            assessMore={() => run("assess")}
+            assessing={busy === "assess"}
+            priorVisit={priorVisit.current}
             previous={previous.current}
             key={token}
             data={data}
@@ -533,12 +674,28 @@ function App() {
           {toast}
         </div>
       )}
+      {modal === "today" && (
+        <Today
+          rooms={history.map((r) =>
+            r.token === token && priorVisit.current ? priorVisit.current : r,
+          )}
+          request={request}
+          close={close}
+          visit={(id) => (id === token ? close() : visit(id))}
+          forget={(id) => remember(forgetExpired(history, id))}
+        />
+      )}
       {modal === "rooms" && (
         <Modal title="Workspaces" close={close}>
           <p>
             Recent review links on this browser. Removing a link only clears it
             from this list.
           </p>
+          {history.length > 0 && (
+            <button className="outline" onClick={() => open("today")}>
+              Today across workspaces
+            </button>
+          )}
           {history.map((item) => (
             <div className="row room" key={item.token}>
               <button
@@ -570,6 +727,13 @@ function App() {
       {modal === "share" && (
         <Modal title="Invite your team" close={close}>
           <Share token={token} />
+          <Digest
+            digest={data.digest}
+            test={() => run("testDigest")}
+            busy={!!busy}
+            error={error}
+            saveDigest={(destination) => run("digest", { destination })}
+          />
         </Modal>
       )}
       {modal === "how" && (
@@ -581,7 +745,7 @@ function App() {
             ],
             [
               "Read the evidence",
-              "Compare the original issue with later reports. Linked duplicates appear together when a project contributor explicitly identifies the original.",
+              "Check the verdict against linked replies and release dates. A verified quote shows what someone said. You decide whether to reopen.",
             ],
             [
               "Review together",
@@ -616,9 +780,12 @@ function App() {
             permissions.
           </p>
           <p>
-            Netlify Database caches public results across workspaces. Display
-            names, notes and decisions are visible to anyone with your workspace
-            link. Use an alias and keep sensitive information out of notes.
+            Netlify Database shares public scans across workspaces for 20
+            minutes. Verified AI assessments are reused until the evidence
+            changes. Display names, notes and decisions are visible to anyone
+            with your workspace link. Optional webhook URLs are stored
+            server-side and never displayed after saving. Use an alias and keep
+            sensitive information out of notes.
           </p>
           <p>
             Inactive workspaces expire after 30 days during scheduled cleanup.
